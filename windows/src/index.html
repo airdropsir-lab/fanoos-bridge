@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fanoos Bridge</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <img src="logo.svg" alt="" class="logo" />
+        <div>
+          <div class="name" data-t="appName"></div>
+          <div class="status" id="status"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="btnPair" data-t="pairPhone"></button>
+        <button class="btn icon" id="btnSettings" aria-label="settings">⚙</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card">
+        <h2 data-t="phones"></h2>
+        <div id="devices"></div>
+      </section>
+      <section class="card feed">
+        <div class="card-head">
+          <h2 data-t="notifications"></h2>
+          <button class="btn ghost small" id="btnClear" data-t="clear"></button>
+        </div>
+        <div id="feed"></div>
+      </section>
+    </main>
+
+    <div class="modal" id="pairModal" hidden>
+      <div class="sheet">
+        <h3 data-t="pairTitle"></h3>
+        <div class="pair">
+          <div class="qr" id="qr"></div>
+          <ol class="steps">
+            <li data-t="pairStep1"></li>
+            <li data-t="pairStep2"></li>
+            <li data-t="pairStep3"></li>
+          </ol>
+        </div>
+        <p class="muted" id="expires"></p>
+        <p class="hint" data-t="firewallHint"></p>
+        <div class="row end">
+          <button class="btn ghost" id="btnNewCode" data-t="newCode"></button>
+          <button class="btn" id="btnPairClose" data-t="close"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="settingsModal" hidden>
+      <div class="sheet">
+        <h3 data-t="settings"></h3>
+        <label class="field">
+          <span data-t="language"></span>
+          <select id="lang"></select>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="optClipboard" />
+          <span><b data-t="clipboardSync"></b><small data-t="clipboardSyncHint"></small></span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="optToasts" />
+          <span><b data-t="toasts"></b><small data-t="toastsHint"></small></span>
+        </label>
+        <h4 data-t="security"></h4>
+        <p class="muted" data-t="securityHint"></p>
+        <p class="muted"><span data-t="fingerprint"></span>:</p>
+        <code class="fp" id="fp"></code>
+        <div class="row between">
+          <span class="muted small" id="version"></span>
+          <button class="btn" id="btnSettingsClose" data-t="close"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <script src="i18n.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
