@@ -1,0 +1,150 @@
+package com.fanooslabs.bridge
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/** Foreground service that keeps the connection to the PC alive. */
+class BridgeService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var lastBattery: Pair<Int, Boolean>? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            if (level < 0) return
+            val pct = level * 100 / scale
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            val now = pct to charging
+            if (now != lastBattery) {
+                lastBattery = now
+                sendBattery()
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startInForeground(buildNotification(Bridge.state.value))
+        ContextCompat.registerReceiver(
+            this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        watchNetwork()
+        scope.launch {
+            Bridge.state.combine(Bridge.error) { s, _ -> s }.collect { s ->
+                if (s == Bridge.State.CONNECTED) sendBattery()
+                if (s == Bridge.State.UNPAIRED && !Prefs.isPaired && !Bridge.isPairing) {
+                    stopSelf()
+                    return@collect
+                }
+                runCatching { NotificationManagerCompat.from(this@BridgeService).notify(NOTIF_ID, buildNotification(s)) }
+            }
+        }
+        Bridge.start()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Bridge.start()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(batteryReceiver) }
+        netCallback?.let { cb ->
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) }
+        }
+        scope.cancel()
+        Bridge.stop()
+        super.onDestroy()
+    }
+
+    private fun sendBattery() {
+        val (level, charging) = lastBattery ?: return
+        Bridge.send(JSONObject().put("type", "battery").put("level", level).put("charging", charging))
+    }
+
+    private fun watchNetwork() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = Bridge.kick()
+        }
+        val req = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        runCatching { cm.registerNetworkCallback(req, cb) }.onSuccess { netCallback = cb }
+    }
+
+    private fun startInForeground(n: Notification) {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIF_ID, n, type)
+    }
+
+    private fun buildNotification(s: Bridge.State): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val sendClip = PendingIntent.getActivity(
+            this, 1,
+            Intent(this, ClipboardSendActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = when (s) {
+            Bridge.State.CONNECTED -> getString(R.string.status_connected, Prefs.pcName)
+            Bridge.State.CONNECTING, Bridge.State.PAIRING -> getString(R.string.status_connecting)
+            else -> getString(R.string.status_waiting, Prefs.pcName)
+        }
+        return NotificationCompat.Builder(this, BridgeApp.CHANNEL_STATUS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(0, getString(R.string.send_clipboard), sendClip)
+            .build()
+    }
+
+    companion object {
+        private const val NOTIF_ID = 1
+
+        fun start(ctx: Context) {
+            if (!Prefs.isPaired) return
+            ContextCompat.startForegroundService(ctx, Intent(ctx, BridgeService::class.java))
+        }
+
+        fun startForPairing(ctx: Context) {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, BridgeService::class.java))
+        }
+    }
+}
