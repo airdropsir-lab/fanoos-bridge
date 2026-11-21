@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">فانوس بریج</string>
+    <string name="tagline">گوشی‌ات روی کامپیوترت؛ بدون اینترنت، بدون حساب کاربری.</string>
+    <string name="credit">محصولی از فانوس لبز</string>
+    <string name="channel_status">وضعیت اتصال</string>
+
+    <string name="status_unpaired">به کامپیوتری وصل نیست</string>
+    <string name="status_pairing">در حال جفت‌شدن…</string>
+    <string name="status_connecting">در حال اتصال…</string>
+    <string name="status_connected">متصل به %1$s</string>
+    <string name="status_waiting">در انتظار %1$s</string>
+    <string name="hint_unpaired">برنامه را روی کامپیوتر باز کنید، روی «افزودن گوشی» بزنید و کدی را که نشان می‌دهد اسکن کنید. هر دو دستگاه باید به یک وای‌فای وصل باشند.</string>
+
+    <string name="scan_pairing">اسکن کد اتصال</string>
+    <string name="scan_again">اتصال به کامپیوتر دیگر</string>
+    <string name="scan_prompt">دوربین را روی کد صفحه کامپیوتر بگیرید</string>
+    <string name="unpair">قطع جفت‌شدن</string>
+    <string name="unpair_confirm">اتصال با %1$s قطع شود؟ برای اتصال دوباره باید کد را دوباره اسکن کنید.</string>
+    <string name="cancel">انصراف</string>
+
+    <string name="err_bad_qr">این کد، کد اتصال برنامه کامپیوتر نیست.</string>
+    <string name="err_token">اعتبار کد تمام شده است. در کامپیوتر کد جدید بسازید و دوباره اسکن کنید.</string>
+    <string name="err_unauthorized">کامپیوتر این گوشی را حذف کرده است. برای اتصال دوباره، کد جدید را اسکن کنید.</string>
+    <string name="err_unreachable">کامپیوتر پیدا نشد. مطمئن شوید هر دو به یک وای‌فای وصل‌اند و فایروال ویندوز به برنامه اجازه داده است.</string>
+
+    <string name="permissions">دسترسی‌ها</string>
+    <string name="perm_notif_access">دسترسی به اعلان‌ها</string>
+    <string name="perm_battery">اجرا در پس‌زمینه</string>
+    <string name="perm_post_notif">نمایش اعلان وضعیت</string>
+    <string name="grant">اجازه دادن</string>
+    <string name="allow">اجازه دادن</string>
+    <string name="restricted_hint">اگر کلید غیرفعال (خاکستری) بود و نوشت «تنظیم محدودشده»، اطلاعات برنامه را باز کنید، از منوی ⋮ بالای صفحه «مجاز کردن تنظیمات محدودشده» را بزنید و دوباره امتحان کنید.</string>
+    <string name="open_app_info">باز کردن اطلاعات برنامه</string>
+
+    <string name="options">تنظیمات</string>
+    <string name="opt_forward">ارسال اعلان‌ها به کامپیوتر</string>
+    <string name="opt_clipboard">همگام‌سازی کلیپ‌بورد</string>
+    <string name="send_clipboard">ارسال کلیپ‌بورد به کامپیوتر</string>
+    <string name="tile_tip">نکته: کاشی «ارسال به کامپیوتر» را به تنظیمات سریع اضافه کنید، یا از منوی اشتراک‌گذاری هر برنامه «ارسال به کامپیوتر» را بزنید.</string>
+    <string name="tile_label">ارسال به کامپیوتر</string>
+    <string name="share_to_pc">ارسال به کامپیوتر</string>
+
+    <string name="sent_to_pc">به %1$s فرستاده شد</string>
+    <string name="not_connected">به کامپیوتر وصل نیست</string>
+    <string name="clipboard_empty">کلیپ‌بورد خالی است</string>
+</resources>

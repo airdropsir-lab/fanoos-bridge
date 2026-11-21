@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fanoos Bridge</string>
+    <string name="tagline">Your phone on your PC — no cloud, no account.</string>
+    <string name="credit">A Fanoos Labs product</string>
+    <string name="channel_status">Connection status</string>
+
+    <string name="status_unpaired">Not paired with a PC</string>
+    <string name="status_pairing">Pairing…</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected to %1$s</string>
+    <string name="status_waiting">Waiting for %1$s</string>
+    <string name="hint_unpaired">Open the app on your PC, click “Add phone”, then scan the code it shows. Both devices must be on the same Wi-Fi.</string>
+
+    <string name="scan_pairing">Scan pairing code</string>
+    <string name="scan_again">Pair with another PC</string>
+    <string name="scan_prompt">Point the camera at the code on your PC</string>
+    <string name="unpair">Unpair</string>
+    <string name="unpair_confirm">Disconnect from %1$s? You will need to scan the code again.</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="err_bad_qr">This is not a pairing code from the PC app.</string>
+    <string name="err_token">The code has expired. Make a new code on the PC and scan again.</string>
+    <string name="err_unauthorized">The PC removed this phone. Scan a new code to pair again.</string>
+    <string name="err_unreachable">Could not reach the PC. Check that both are on the same Wi-Fi and that Windows Firewall allows the app.</string>
+
+    <string name="permissions">Permissions</string>
+    <string name="perm_notif_access">Notification access</string>
+    <string name="perm_battery">Run in background</string>
+    <string name="perm_post_notif">Show status notification</string>
+    <string name="grant">Grant</string>
+    <string name="allow">Allow</string>
+    <string name="restricted_hint">If the switch is greyed out (“Restricted setting”), open App info, tap ⋮ at the top and choose “Allow restricted settings”, then try again.</string>
+    <string name="open_app_info">Open App info</string>
+
+    <string name="options">Options</string>
+    <string name="opt_forward">Send notifications to PC</string>
+    <string name="opt_clipboard">Clipboard sync</string>
+    <string name="send_clipboard">Send clipboard to PC</string>
+    <string name="tile_tip">Tip: add the “Send to PC” tile to Quick Settings, or use Share → Send to PC from any app.</string>
+    <string name="tile_label">Send to PC</string>
+    <string name="share_to_pc">Send to PC</string>
+
+    <string name="sent_to_pc">Sent to %1$s</string>
+    <string name="not_connected">Not connected to the PC</string>
+    <string name="clipboard_empty">Clipboard is empty</string>
+</resources>

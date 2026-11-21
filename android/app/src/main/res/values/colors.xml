@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0B1324</color>
+    <color name="card">#121D36</color>
+    <color name="line">#243459</color>
+    <color name="text">#E9EEFB</color>
+    <color name="muted">#95A3C4</color>
+    <color name="amber">#F5A623</color>
+    <color name="amber2">#FFD68C</color>
+    <color name="ok">#3CCF91</color>
+    <color name="danger">#FF6B6B</color>
+    <color name="on_amber">#1A1200</color>
+</resources>
