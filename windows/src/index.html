@@ -22,16 +22,25 @@
     </header>
 
     <main class="grid">
-      <section class="card">
-        <h2 data-t="phones"></h2>
-        <div id="devices"></div>
-      </section>
-      <section class="card feed">
-        <div class="card-head">
-          <h2 data-t="notifications"></h2>
-          <button class="btn ghost small" id="btnClear" data-t="clear"></button>
+      <aside class="side">
+        <section class="card">
+          <h2 data-t="phones"></h2>
+          <div id="devices"></div>
+        </section>
+        <section class="card sources">
+          <h2 data-t="sources"></h2>
+          <div id="sources"></div>
+        </section>
+      </aside>
+
+      <section class="card content">
+        <div class="toolbar">
+          <button class="btn ghost small" id="btnBack" hidden></button>
+          <div class="view-title" id="viewTitle"></div>
+          <input class="search" id="search" type="search" />
+          <div class="view-actions" id="viewActions"></div>
         </div>
-        <div id="feed"></div>
+        <div class="list" id="list"></div>
       </section>
     </main>
 
@@ -70,6 +79,9 @@
           <input type="checkbox" id="optToasts" />
           <span><b data-t="toasts"></b><small data-t="toastsHint"></small></span>
         </label>
+        <h4 data-t="history"></h4>
+        <p class="muted" data-t="historyHint"></p>
+        <button class="btn small ghost danger" id="btnClearHistory"></button>
         <h4 data-t="security"></h4>
         <p class="muted" data-t="securityHint"></p>
         <p class="muted"><span data-t="fingerprint"></span>:</p>
