@@ -16,11 +16,24 @@ class NotifListener : NotificationListenerService() {
     private val icons = HashMap<String, String?>()
 
     override fun onListenerConnected() {
+        instance = this
         // May be refused when started from the background on newer Android; the app/boot start it too.
         runCatching { BridgeService.start(this) }
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
+    override fun onListenerDisconnected() {
+        if (instance === this) instance = null
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) = forward(sbn, queue = true)
+
+    /** Re-sends notifications that are still on the phone (the PC ignores ones it already has). */
+    fun sendActive() {
+        val list = runCatching { activeNotifications }.getOrNull() ?: return
+        list.sortedBy { it.postTime }.forEach { forward(it, queue = false) }
+    }
+
+    private fun forward(sbn: StatusBarNotification, queue: Boolean) {
         if (!Prefs.forwardNotifications || !Prefs.isPaired) return
         if (sbn.packageName == packageName) return
         val n = sbn.notification
@@ -45,12 +58,16 @@ class NotifListener : NotificationListenerService() {
             .put("subText", sub.take(200))
             .put("time", sbn.postTime)
         icon(sbn.packageName)?.let { json.put("icon", it) }
-        Bridge.send(json, queueIfOffline = true)
+        Bridge.send(json, queueIfOffline = queue)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (!Prefs.isPaired || sbn.packageName == packageName) return
         Bridge.send(JSONObject().put("type", "notification_removed").put("key", sbn.key))
+    }
+
+    companion object {
+        @Volatile var instance: NotifListener? = null
     }
 
     private fun appName(pkg: String): String = appNames.getOrPut(pkg) {

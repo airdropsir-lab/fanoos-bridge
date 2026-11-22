@@ -15,9 +15,13 @@ class BridgeApp : Application() {
                 setShowBadge(false)
             },
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_CLIPBOARD, getString(R.string.channel_clipboard), NotificationManager.IMPORTANCE_DEFAULT),
+        )
     }
 
     companion object {
         const val CHANNEL_STATUS = "status"
+        const val CHANNEL_CLIPBOARD = "clipboard"
     }
 }

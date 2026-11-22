@@ -8,18 +8,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -32,6 +37,9 @@ class BridgeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastBattery: Pair<Int, Boolean>? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var smsObserver: ContentObserver? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val smsChanged = Runnable { scope.launch(IO) { SmsSync.sendNew(this@BridgeService) } }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -58,6 +66,7 @@ class BridgeService : Service() {
             this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         watchNetwork()
+        ensureSmsObserver()
         scope.launch {
             Bridge.state.combine(Bridge.error) { s, _ -> s }.collect { s ->
                 if (s == Bridge.State.CONNECTED) sendBattery()
@@ -72,6 +81,7 @@ class BridgeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureSmsObserver()
         Bridge.start()
         return START_STICKY
     }
@@ -81,6 +91,8 @@ class BridgeService : Service() {
         netCallback?.let { cb ->
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) }
         }
+        smsObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
+        handler.removeCallbacks(smsChanged)
         scope.cancel()
         Bridge.stop()
         super.onDestroy()
@@ -89,6 +101,19 @@ class BridgeService : Service() {
     private fun sendBattery() {
         val (level, charging) = lastBattery ?: return
         Bridge.send(JSONObject().put("type", "battery").put("level", level).put("charging", charging))
+    }
+
+    /** Sends new SMS to the PC as they arrive (once SMS access is granted). */
+    private fun ensureSmsObserver() {
+        if (smsObserver != null || !SmsSync.hasPermission(this)) return
+        val obs = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(smsChanged)
+                handler.postDelayed(smsChanged, 2000)
+            }
+        }
+        runCatching { contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, obs) }
+            .onSuccess { smsObserver = obs }
     }
 
     private fun watchNetwork() {

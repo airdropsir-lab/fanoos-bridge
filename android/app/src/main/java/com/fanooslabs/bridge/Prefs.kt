@@ -52,10 +52,15 @@ object Prefs {
         get() = sp.getBoolean("clipSync", true)
         set(v) = sp.edit().putBoolean("clipSync", v).apply()
 
+    /** Date of the newest SMS already sent to the PC. */
+    var lastSmsDate: Long
+        get() = sp.getLong("lastSmsDate", 0L)
+        set(v) = sp.edit().putLong("lastSmsDate", v).apply()
+
     val isPaired: Boolean get() = !secret.isNullOrEmpty() && fingerprint.isNotEmpty()
 
     fun clearPairing() {
-        sp.edit().remove("secret").remove("pcName").remove("pcId").remove("fp").remove("hosts").apply()
+        sp.edit().remove("secret").remove("pcName").remove("pcId").remove("fp").remove("hosts").remove("lastSmsDate").apply()
     }
 
     /** Remembers the address that worked so it is tried first next time. */
