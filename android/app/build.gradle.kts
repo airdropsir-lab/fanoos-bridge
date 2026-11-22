@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,7 +23,7 @@ android {
     val testKeyB64 = rootProject.file("signing/test.p12.b64")
     if (testKeyB64.exists()) {
         testKeystore.parentFile.mkdirs()
-        testKeystore.writeBytes(java.util.Base64.getMimeDecoder().decode(testKeyB64.readText()))
+        testKeystore.writeBytes(Base64.getMimeDecoder().decode(testKeyB64.readText()))
     }
     signingConfigs {
         create("test") {
