@@ -1,10 +1,14 @@
 package com.fanooslabs.bridge
 
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +43,8 @@ object Bridge {
     enum class State { UNPAIRED, PAIRING, CONNECTING, CONNECTED, DISCONNECTED }
 
     private enum class Outcome { SESSION_ENDED, REJECTED, UNREACHABLE }
+
+    const val CLIP_NOTIF_ID = 2
 
     private val _state = MutableStateFlow(State.UNPAIRED)
     val state: StateFlow<State> = _state
@@ -224,6 +230,10 @@ object Bridge {
                         webSocket.close(1000, null)
                     }
                     "clipboard" -> onPcClipboard(m.optString("text"))
+                    "sync_request" -> if (m.optBoolean("sms")) {
+                        val limit = m.optInt("smsLimit", 500)
+                        scope.launch { SmsSync.sendRecent(app, limit) }
+                    }
                     "ping" -> webSocket.send("""{"type":"pong"}""")
                 }
             }
@@ -290,15 +300,45 @@ object Bridge {
             q
         }
         queued.forEach { ws.send(it) }
+        // Catch up: notifications still on the phone and SMS received while disconnected.
+        scope.launch {
+            delay(500)
+            NotifListener.instance?.sendActive()
+            SmsSync.sendNew(app)
+        }
     }
 
     private fun onPcClipboard(text: String) {
         if (text.isEmpty() || !Prefs.clipboardSync) return
         lastClipFromPc = text
         main.post {
-            val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("PC", text))
+            // Works on most phones; some block background clipboard writes, so a
+            // notification with a "Copy" button is shown as well.
+            runCatching {
+                val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("PC", text))
+            }
+            showClipNotification(text)
         }
+    }
+
+    private fun showClipNotification(text: String) {
+        val copy = PendingIntent.getActivity(
+            app, 3,
+            Intent(app, ClipboardSetActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(app, BridgeApp.CHANNEL_CLIPBOARD)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(app.getString(R.string.clip_from_pc))
+            .setContentText(text.take(200))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.take(1000)))
+            .setContentIntent(copy)
+            .addAction(0, app.getString(R.string.copy), copy)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(app).notify(CLIP_NOTIF_ID, n) }
     }
 
     // ---------------------------------------------------------------- TLS pinning

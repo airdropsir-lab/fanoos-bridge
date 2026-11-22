@@ -22,6 +22,7 @@ import com.fanooslabs.bridge.databinding.ActivityMainBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -32,6 +33,14 @@ class MainActivity : AppCompatActivity() {
     private val scan = registerForActivityResult(ScanContract()) { r ->
         r.contents?.let { onScanned(it) }
     }
+    private val askSms =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            refreshChecks()
+            if (SmsSync.hasPermission(this) && Prefs.isPaired) {
+                BridgeService.start(this)
+                lifecycleScope.launch(Dispatchers.IO) { SmsSync.sendNew(this@MainActivity) }
+            }
+        }
     private val askPostNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshChecks() }
 
@@ -62,6 +71,9 @@ class MainActivity : AppCompatActivity() {
         b.btnBattery.setOnClickListener { askBatteryExemption() }
         b.btnPostNotif.setOnClickListener {
             if (Build.VERSION.SDK_INT >= 33) askPostNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        b.btnSms.setOnClickListener {
+            askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS))
         }
         b.btnAppInfo.setOnClickListener {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -157,6 +169,10 @@ class MainActivity : AppCompatActivity() {
         b.rowPostNotif.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
         b.btnPostNotif.visibility = if (postOk) View.GONE else View.VISIBLE
         b.okPostNotif.visibility = if (postOk) View.VISIBLE else View.GONE
+
+        val smsOk = SmsSync.hasPermission(this)
+        b.btnSms.visibility = if (smsOk) View.GONE else View.VISIBLE
+        b.okSms.visibility = if (smsOk) View.VISIBLE else View.GONE
     }
 
     @Suppress("BatteryLife")
