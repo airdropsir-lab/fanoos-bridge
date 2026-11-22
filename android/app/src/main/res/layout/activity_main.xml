@@ -148,6 +148,17 @@
                         android:text="@string/allow" />
                 </LinearLayout>
 
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/RowText" android:text="@string/perm_sms" />
+                    <TextView android:id="@+id/okSms" style="@style/Ok" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSms"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/allow" />
+                </LinearLayout>
+
                 <LinearLayout android:id="@+id/rowPostNotif" style="@style/Row">
                     <TextView style="@style/RowText" android:text="@string/perm_post_notif" />
                     <TextView android:id="@+id/okPostNotif" style="@style/Ok" />
