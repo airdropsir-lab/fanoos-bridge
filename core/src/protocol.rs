@@ -34,6 +34,25 @@ pub struct PhoneNotification {
     pub icon: Option<String>,
 }
 
+/// One SMS from the phone. `kind`: 1 = received, 2 = sent (Android's Telephony.Sms.TYPE).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SmsItem {
+    pub id: i64,
+    #[serde(default)]
+    pub thread: i64,
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub date: i64,
+    #[serde(default)]
+    pub kind: u8,
+}
+
 /// Messages a phone may send.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -63,6 +82,11 @@ pub enum FromPhone {
         #[serde(default)]
         charging: bool,
     },
+    SmsBatch {
+        items: Vec<SmsItem>,
+        #[serde(default)]
+        done: bool,
+    },
     Ping,
     Pong,
 }
@@ -81,6 +105,9 @@ pub enum FromPc {
     Welcome { pc_name: String, pc_id: String },
     Error { code: String },
     Clipboard { text: String },
+    /// Ask the phone to (re)send its SMS history.
+    #[serde(rename_all = "camelCase")]
+    SyncRequest { sms: bool, sms_limit: u32 },
     Ping,
     Pong,
 }
@@ -127,5 +154,12 @@ mod tests {
         assert_eq!(s, r#"{"type":"welcome","pcName":"PC","pcId":"x"}"#);
         let s = serde_json::to_string(&FromPc::Ping).unwrap();
         assert_eq!(s, r#"{"type":"ping"}"#);
+        let s = serde_json::to_string(&FromPc::SyncRequest { sms: true, sms_limit: 500 }).unwrap();
+        assert_eq!(s, r#"{"type":"sync_request","sms":true,"smsLimit":500}"#);
+        let m: FromPhone = serde_json::from_str(
+            r#"{"type":"sms_batch","done":true,"items":[{"id":5,"thread":2,"address":"+98","name":"","body":"hi","date":9,"kind":1}]}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, FromPhone::SmsBatch { ref items, done: true } if items[0].body == "hi"));
     }
 }
