@@ -44,4 +44,9 @@
     <string name="sent_to_pc">به %1$s فرستاده شد</string>
     <string name="not_connected">به کامپیوتر وصل نیست</string>
     <string name="clipboard_empty">کلیپ‌بورد خالی است</string>
+    <string name="perm_sms">دسترسی به پیامک‌ها (نمایش در کامپیوتر)</string>
+    <string name="channel_clipboard">متن از کامپیوتر</string>
+    <string name="clip_from_pc">متن از کامپیوتر رسید؛ برای کپی بزنید</string>
+    <string name="copy">کپی</string>
+    <string name="copied_from_pc">کپی شد</string>
 </resources>

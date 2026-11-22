@@ -44,4 +44,9 @@
     <string name="sent_to_pc">Sent to %1$s</string>
     <string name="not_connected">Not connected to the PC</string>
     <string name="clipboard_empty">Clipboard is empty</string>
+    <string name="perm_sms">SMS access (show messages on PC)</string>
+    <string name="channel_clipboard">Text from PC</string>
+    <string name="clip_from_pc">Text from PC — tap to copy</string>
+    <string name="copy">Copy</string>
+    <string name="copied_from_pc">Copied</string>
 </resources>

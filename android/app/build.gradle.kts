@@ -15,11 +15,28 @@ android {
         versionName = "0.2.0"
     }
 
+    // Fixed TEST key (kept in the repo as base64) so every CI build installs over the
+    // previous one. Replace with a private key stored as a CI secret before public release.
+    val testKeystore = layout.buildDirectory.file("test-signing.p12").get().asFile
+    val testKeyB64 = rootProject.file("signing/test.p12.b64")
+    if (testKeyB64.exists()) {
+        testKeystore.parentFile.mkdirs()
+        testKeystore.writeBytes(java.util.Base64.getMimeDecoder().decode(testKeyB64.readText()))
+    }
+    signingConfigs {
+        create("test") {
+            storeFile = testKeystore
+            storeType = "pkcs12"
+            storePassword = "fbtest-2026"
+            keyAlias = "fanoosbridge"
+            keyPassword = "fbtest-2026"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Test builds are signed with the debug key so they install directly.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("test")
         }
     }
 
