@@ -60,11 +60,20 @@ Phone → PC
 | `notification_removed` | `key` |
 | `clipboard` | `text` |
 | `battery` | `level` (0-100), `charging` (bool) |
+| `sms_batch` | `items`: [{`id`, `thread`, `address`, `name`, `body`, `date` (ms), `kind` (1 received, 2 sent)}], `done` (bool). Max 100 items per frame. |
+
+After connecting, the phone re-sends its active notifications (the PC ignores exact repeats) and any SMS newer than the last one it sent.
 
 PC → Phone
 
 | type | fields |
 |---|---|
 | `clipboard` | `text` |
+| `sync_request` | `sms` (bool), `smsLimit` — phone re-sends its latest `smsLimit` SMS |
 
 Both directions: `ping` / `pong` every 30 s. A side that hears nothing for 75 s closes the connection.
+
+## PC storage
+
+The Windows app keeps a local SQLite file (`history.db` in the app data folder) with the last
+20,000 notifications, app icons and synced SMS. Nothing is uploaded anywhere.
