@@ -4,41 +4,55 @@
   const listen = tauri ? tauri.event.listen : async () => {};
   const $ = (id) => document.getElementById(id);
 
-  let lang = localStorage.getItem("lang") || ((navigator.language || "").startsWith("fa") ? "fa" : "en");
-  let ov = null; // overview from Rust
-  const batteries = {}; // deviceId -> {level, charging}
-  let notes = []; // newest first
+  // Persian by default; the user can switch in Settings.
+  let lang = localStorage.getItem("lang") || "fa";
+  if (!I18N[lang]) lang = "fa";
+
+  let ov = null;               // overview from Rust
+  let apps = [];               // [{pkg, appName, count, lastTime, icon}]
+  const batteries = {};        // deviceId -> {level, charging}
+  let view = { type: "all" };  // all | app {pkg} | sms | thread {deviceId, thread, title}
+  let rows = [];               // notifications currently listed
+  let hasMore = false;
+  let search = "";
   let pairTimer = null;
   let pairLeft = 0;
-  let removeArmed = null;
+  const armed = {};            // two-step confirm buttons
+  let liveTimer = null;
 
   const t = (key, vars = {}) => {
     let s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
     for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
     return s;
   };
+  const loc = () => I18N[lang].locale;
+  const num = (n) => Number(n).toLocaleString(loc());
 
   function el(tag, attrs = {}, ...children) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
       if (k === "class") e.className = v;
       else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-      else e.setAttribute(k, v);
+      else e.setAttribute(k, v === true ? "" : v);
     }
     for (const c of children) if (c != null) e.append(c);
     return e;
   }
 
-  function applyLang() {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = I18N[lang].dir;
-    document.querySelectorAll("[data-t]").forEach((n) => (n.textContent = t(n.dataset.t)));
-    document.title = t("appName");
-    const sel = $("lang");
-    sel.innerHTML = "";
-    for (const [code, d] of Object.entries(I18N)) sel.append(el("option", { value: code }, d.langName));
-    sel.value = lang;
-    renderAll();
+  /** Text with the search term highlighted (built from text nodes, never HTML). */
+  function hl(text) {
+    const frag = document.createDocumentFragment();
+    const q = search.trim();
+    if (!q || !text) { frag.append(text || ""); return frag; }
+    const lower = text.toLowerCase(), ql = q.toLowerCase();
+    let i = 0, j;
+    while ((j = lower.indexOf(ql, i)) !== -1) {
+      frag.append(text.slice(i, j), el("mark", {}, text.slice(j, j + q.length)));
+      i = j + q.length;
+    }
+    frag.append(text.slice(i));
+    return frag;
   }
 
   function toast(msg) {
@@ -50,98 +64,233 @@
   }
 
   async function copy(text) {
-    try {
-      await invoke("copy_text", { text });
-      toast(t("copied"));
-    } catch (e) {
-      console.error(e);
-    }
+    try { await invoke("copy_text", { text }); toast(t("copied")); } catch (e) { console.error(e); }
   }
 
-  function ago(ms) {
-    const m = Math.floor((Date.now() - ms) / 60000);
-    if (!ms || m < 1) return t("justNow");
-    if (m < 60) return t("minutesAgo", { n: m });
-    return new Date(ms).toLocaleTimeString(lang === "fa" ? "fa-IR" : undefined, { hour: "2-digit", minute: "2-digit" });
+  /** Two-step confirm: first click arms the button for 4 s, second click runs. */
+  function confirmBtn(id, label, sureLabel, run, cls = "btn small ghost danger") {
+    return el("button", {
+      class: cls,
+      onclick: async () => {
+        if (!armed[id]) {
+          armed[id] = setTimeout(() => { delete armed[id]; renderViewActions(); renderDevices(); renderSettingsButtons(); }, 4000);
+          renderViewActions(); renderDevices(); renderSettingsButtons();
+          return;
+        }
+        clearTimeout(armed[id]); delete armed[id];
+        await run();
+      },
+    }, armed[id] ? sureLabel : label);
   }
 
-  function deviceName(id) {
-    const d = ov && ov.devices.find((x) => x.id === id);
-    return d ? d.name : "";
+  function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
+  function dayLabel(ms) {
+    const now = new Date(), d = new Date(ms);
+    if (dayKey(ms) === dayKey(now.getTime())) return t("today");
+    if (dayKey(ms) === dayKey(now.getTime() - 864e5)) return t("yesterday");
+    return d.toLocaleDateString(loc(), { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
   }
+  const clock = (ms) => new Date(ms).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
+  function shortDate(ms) {
+    if (dayKey(ms) === dayKey(Date.now())) return clock(ms);
+    return new Date(ms).toLocaleDateString(loc(), { day: "numeric", month: "short" });
+  }
+
+  function iconFor(pkg) {
+    const a = apps.find((x) => x.pkg === pkg);
+    return a && a.icon ? el("img", { src: `data:image/png;base64,${a.icon}`, alt: "" }) : el("div", { class: "ph" });
+  }
+  function appName(pkg) { const a = apps.find((x) => x.pkg === pkg); return a ? a.appName : pkg; }
+  function deviceName(id) { const d = ov && ov.devices.find((x) => x.id === id); return d ? d.name : ""; }
+  const isMuted = (pkg) => !!(ov && ov.mutedApps.includes(pkg));
+
+  // ---------------------------------------------------------------- header + side
 
   function renderStatus() {
     const s = $("status");
     if (!ov) return;
-    if (ov.ips.length) {
-      s.className = "status";
-      s.textContent = t("ready", { addr: `${ov.ips[0]}:${ov.port}` });
-    } else {
-      s.className = "status bad";
-      s.textContent = t("noNetwork");
-    }
+    if (ov.ips.length) { s.className = "status"; s.textContent = t("ready", { addr: `${ov.ips[0]}:${ov.port}` }); }
+    else { s.className = "status bad"; s.textContent = t("noNetwork"); }
   }
 
   function renderDevices() {
     const box = $("devices");
     box.innerHTML = "";
-    if (!ov || !ov.devices.length) {
-      box.append(el("div", { class: "empty" }, t("noPhones")));
-      return;
-    }
+    if (!ov || !ov.devices.length) { box.append(el("div", { class: "empty" }, t("noPhones"))); return; }
     const list = [...ov.devices].sort((a, b) => (b.connected - a.connected) || (b.pairedAt - a.pairedAt));
     for (const d of list) {
       const bat = batteries[d.id];
-      const meta = [];
-      if (bat) meta.push(t("battery", { n: bat.level }) + (bat.charging ? ` · ${t("charging")}` : ""));
-      const armed = removeArmed === d.id;
-      box.append(
-        el("div", { class: "device" },
-          el("div", { class: "row1" },
-            el("span", { class: "dname" }, d.name),
-            el("span", { class: "pill" + (d.connected ? "" : " off") }, d.connected ? t("connected") : t("offline"))),
-          el("div", { class: "meta" }, meta.join(" · ") || " "),
-          el("button", {
-            class: "btn small ghost danger",
-            onclick: async () => {
-              if (!armed) { removeArmed = d.id; renderDevices(); setTimeout(() => { if (removeArmed === d.id) { removeArmed = null; renderDevices(); } }, 4000); return; }
-              removeArmed = null;
-              await invoke("remove_device", { id: d.id });
-              await refresh();
-            },
-          }, armed ? t("removeSure") : t("remove")))
-      );
+      const meta = bat ? t("battery", { n: num(bat.level) }) + (bat.charging ? ` · ${t("charging")}` : "") : " ";
+      box.append(el("div", { class: "device" },
+        el("div", { class: "row1" },
+          el("span", { class: "dname" }, d.name),
+          el("span", { class: "pill" + (d.connected ? "" : " off") }, d.connected ? t("connected") : t("offline"))),
+        el("div", { class: "meta" }, meta),
+        confirmBtn(`rm-${d.id}`, t("remove"), t("removeSure"), async () => { await invoke("remove_device", { id: d.id }); refresh(); })));
+    }
+  }
+
+  function renderSources() {
+    const box = $("sources");
+    box.innerHTML = "";
+    const total = apps.reduce((s, a) => s + a.count, 0);
+    const item = (active, icon, label, count, onclick, extra) =>
+      el("div", { class: "src" + (active ? " active" : ""), onclick }, icon, el("span", { class: "label" }, label), extra, count != null ? el("span", { class: "count" }, num(count)) : null);
+    box.append(item(view.type === "all", el("div", { class: "ph" }, "🔔"), t("all"), total, () => go({ type: "all" })));
+    box.append(item(view.type === "sms" || view.type === "thread", el("div", { class: "ph" }, "✉️"), t("sms"), ov ? ov.smsThreads : 0, () => go({ type: "sms" })));
+    if (apps.length) box.append(el("div", { class: "sep" }));
+    for (const a of apps) {
+      box.append(item(view.type === "app" && view.pkg === a.pkg, iconFor(a.pkg), a.appName || a.pkg, a.count,
+        () => go({ type: "app", pkg: a.pkg }), isMuted(a.pkg) ? el("span", { class: "mute", title: t("muted") }, "🔕") : null));
+    }
+  }
+
+  // ---------------------------------------------------------------- main view
+
+  function go(v) {
+    view = v;
+    if (v.type !== "thread") { search = ""; $("search").value = ""; }
+    renderSources();
+    renderToolbar();
+    load(true);
+  }
+
+  function renderToolbar() {
+    const title = $("viewTitle");
+    title.innerHTML = "";
+    $("btnBack").hidden = view.type !== "thread";
+    $("btnBack").textContent = (I18N[lang].dir === "rtl" ? "→ " : "← ") + t("back");
+    $("search").hidden = view.type === "thread";
+    $("search").placeholder = t("searchPlaceholder");
+    if (view.type === "all") title.append(t("all"));
+    else if (view.type === "app") title.append(iconFor(view.pkg), appName(view.pkg));
+    else if (view.type === "sms") title.append(t("sms"));
+    else title.append(view.title);
+    renderViewActions();
+  }
+
+  function renderViewActions() {
+    const box = $("viewActions");
+    box.innerHTML = "";
+    if (view.type === "app") {
+      const m = isMuted(view.pkg);
+      box.append(el("button", {
+        class: "btn small ghost",
+        onclick: async () => { await invoke("set_app_muted", { pkg: view.pkg, muted: !m }); await refresh(); renderToolbar(); },
+      }, m ? "🔔 " + t("unmute") : "🔕 " + t("mute")));
+      box.append(confirmBtn(`del-${view.pkg}`, t("deleteHistory"), t("deleteSure"), async () => {
+        await invoke("delete_app_history", { pkg: view.pkg });
+        await loadApps();
+        go({ type: "all" });
+      }));
+    }
+    if (view.type === "sms" || view.type === "thread") {
+      box.append(el("button", { class: "btn small ghost", onclick: syncSms }, "⟳ " + t("syncSms")));
+    }
+  }
+
+  async function syncSms() {
+    const n = await invoke("sync_sms").catch(() => 0);
+    toast(n ? t("syncAsked") : t("syncNoPhone"));
+  }
+
+  async function load(reset) {
+    const list = $("list");
+    try {
+      if (view.type === "all" || view.type === "app") {
+        const before = reset || !rows.length ? null : rows[rows.length - 1].id;
+        const page = await invoke("notifications", {
+          pkg: view.type === "app" ? view.pkg : null,
+          search: search.trim() || null,
+          beforeId: before,
+          limit: 60,
+        });
+        rows = reset ? page : rows.concat(page);
+        hasMore = page.length === 60;
+        renderNotes(list);
+      } else if (view.type === "sms") {
+        const threads = await invoke("sms_threads", { search: search.trim() || null });
+        renderThreads(list, threads);
+      } else {
+        const msgs = await invoke("sms_messages", { deviceId: view.deviceId, thread: view.thread });
+        renderBubbles(list, msgs);
+      }
+    } catch (e) {
+      list.innerHTML = "";
+      list.append(el("div", { class: "empty" }, String(e)));
     }
   }
 
   function codeIn(text) {
-    const m = (text || "").match(/(?<![\d])(\d{4,8})(?![\d])/);
-    return m ? m[1] : null;
+    const m = (text || "").match(/(?<![\d۰-۹])([\d]{4,8}|[۰-۹]{4,8})(?![\d۰-۹])/);
+    if (!m) return null;
+    return m[1].replace(/[۰-۹]/g, (c) => "۰۱۲۳۴۵۶۷۸۹".indexOf(c));
   }
 
-  function renderFeed() {
-    const box = $("feed");
-    box.innerHTML = "";
-    if (!notes.length) {
-      box.append(el("div", { class: "empty" }, t("noNotifications")));
+  function renderNotes(list, freshId) {
+    const top = list.scrollTop;
+    list.innerHTML = "";
+    if (!rows.length) {
+      list.append(el("div", { class: "empty" }, search.trim() ? t("noResults") : t("noNotifications")));
       return;
     }
-    for (const n of notes) {
-      const icon = n.icon ? el("img", { src: `data:image/png;base64,${n.icon}`, alt: "" }) : el("div", { class: "ph" });
+    let lastDay = null;
+    for (const n of rows) {
+      const dk = dayKey(n.time);
+      if (dk !== lastDay) { list.append(el("div", { class: "day" }, dayLabel(n.time))); lastDay = dk; }
       const code = codeIn(`${n.title} ${n.text}`);
       const tools = el("div", { class: "tools" });
       if (code) tools.append(el("button", { class: "btn small primary", onclick: () => copy(code) }, t("copyCode", { code })));
       if (n.text) tools.append(el("button", { class: "btn small ghost", onclick: () => copy(n.text) }, t("copy")));
-      box.append(
-        el("div", { class: "note" }, icon,
-          el("div", { class: "body" },
-            el("div", { class: "head" }, el("span", {}, n.appName || n.pkg), el("span", {}, ago(n.time))),
-            n.title ? el("div", { class: "title", dir: "auto" }, n.title) : null,
-            n.text ? el("div", { class: "text", dir: "auto" }, n.text) : null,
-            tools))
-      );
+      list.append(el("div", { class: "note" + (n.id === freshId ? " fresh" : "") }, iconFor(n.pkg),
+        el("div", { class: "body" },
+          el("div", { class: "head" }, el("span", {}, n.appName || n.pkg), el("span", {}, clock(n.time))),
+          n.title ? el("div", { class: "title", dir: "auto" }, hl(n.title)) : null,
+          n.text ? el("div", { class: "text", dir: "auto" }, hl(n.text)) : null,
+          tools)));
+    }
+    if (hasMore) list.append(el("button", { class: "btn ghost more", onclick: () => load(false) }, t("loadMore")));
+    list.scrollTop = top;
+  }
+
+  function renderThreads(list, threads) {
+    list.innerHTML = "";
+    if (!threads.length) {
+      list.append(el("div", { class: "empty" }, search.trim() ? t("noResults") : t("smsEmpty")));
+      if (!search.trim()) list.append(el("button", { class: "btn primary more", onclick: syncSms }, t("syncSms")));
+      return;
+    }
+    for (const th of threads) {
+      const who = th.name || th.address || "?";
+      list.append(el("div", {
+        class: "thread",
+        onclick: () => go({ type: "thread", deviceId: th.deviceId, thread: th.thread, title: who }),
+      },
+        el("div", { class: "avatar" }, who.replace(/^[+\d\s]+$/, "#").slice(0, 1)),
+        el("div", { class: "body" },
+          el("div", { class: "top1" }, el("span", { class: "who", dir: "auto" }, hl(who)), el("span", { class: "when" }, shortDate(th.lastDate))),
+          el("div", { class: "last", dir: "auto" }, (th.lastKind === 2 ? t("you") + ": " : ""), hl(th.lastBody)))));
     }
   }
+
+  function renderBubbles(list, msgs) {
+    list.innerHTML = "";
+    const box = el("div", { class: "bubbles" });
+    let lastDay = null;
+    for (const m of msgs) {
+      const dk = dayKey(m.date);
+      if (dk !== lastDay) { box.append(el("div", { class: "day" }, dayLabel(m.date))); lastDay = dk; }
+      const code = m.kind !== 2 ? codeIn(m.body) : null;
+      box.append(el("div", { class: "bubble" + (m.kind === 2 ? " me" : ""), dir: "auto" },
+        m.body,
+        code ? el("div", { class: "tools" }, el("button", { class: "btn small primary", onclick: () => copy(code) }, t("copyCode", { code }))) : null,
+        el("span", { class: "t" }, clock(m.date))));
+    }
+    list.append(box);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  // ---------------------------------------------------------------- settings
 
   function renderSettings() {
     if (!ov) return;
@@ -149,110 +298,124 @@
     $("optToasts").checked = ov.toasts;
     $("fp").textContent = ov.fingerprint.match(/.{1,2}/g).join(":");
     $("version").textContent = t("version", { v: ov.version });
+    renderSettingsButtons();
+  }
+  function renderSettingsButtons() {
+    const old = $("btnClearHistory");
+    const btn = confirmBtn("clear-all", t("clearHistory"), t("clearSure"), async () => {
+      await invoke("clear_history");
+      toast(t("cleared"));
+      await loadApps();
+      go({ type: "all" });
+    });
+    btn.id = "btnClearHistory";
+    old.replaceWith(btn);
   }
 
-  function renderAll() {
-    renderStatus();
-    renderDevices();
-    renderFeed();
-    renderSettings();
-    renderExpiry();
+  // ---------------------------------------------------------------- data
+
+  async function loadApps() {
+    try { apps = await invoke("apps"); } catch (e) { console.error(e); }
+    renderSources();
   }
 
   async function refresh() {
-    try {
-      ov = await invoke("overview");
-    } catch (e) {
-      console.error(e);
-    }
-    renderAll();
+    try { ov = await invoke("overview"); } catch (e) { console.error(e); }
+    renderStatus();
+    renderDevices();
+    renderSources();
   }
 
-  // ---------- pairing ----------
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = I18N[lang].dir;
+    document.querySelectorAll("[data-t]").forEach((n) => (n.textContent = t(n.dataset.t)));
+    document.title = t("appName");
+    const sel = $("lang");
+    sel.innerHTML = "";
+    for (const [code, d] of Object.entries(I18N)) sel.append(el("option", { value: code }, d.langName));
+    sel.value = lang;
+    renderStatus(); renderDevices(); renderSources(); renderToolbar(); renderSettings();
+    load(true);
+  }
+
+  // ---------------------------------------------------------------- pairing
+
   function renderExpiry() {
-    if (!$("pairModal").hidden) {
-      const m = Math.floor(pairLeft / 60), s = String(pairLeft % 60).padStart(2, "0");
-      $("expires").textContent = t("expires", { t: `${m}:${s}` });
-    }
+    if ($("pairModal").hidden) return;
+    const m = Math.floor(pairLeft / 60), s = String(pairLeft % 60).padStart(2, "0");
+    $("expires").textContent = t("expires", { t: `${m}:${s}` });
   }
-
   async function newCode() {
     try {
       const p = await invoke("new_pairing");
       $("qr").innerHTML = p.svg; // generated locally by the Rust QR encoder
       pairLeft = p.expiresInSecs;
       renderExpiry();
-    } catch (e) {
-      $("qr").textContent = String(e);
-    }
+    } catch (e) { $("qr").textContent = String(e); }
   }
-
   function openPair() {
     $("pairModal").hidden = false;
     newCode();
     clearInterval(pairTimer);
-    pairTimer = setInterval(() => {
-      pairLeft = Math.max(0, pairLeft - 1);
-      if (pairLeft === 0) newCode();
-      renderExpiry();
-    }, 1000);
+    pairTimer = setInterval(() => { pairLeft = Math.max(0, pairLeft - 1); if (pairLeft === 0) newCode(); renderExpiry(); }, 1000);
+  }
+  function closePair() { $("pairModal").hidden = true; clearInterval(pairTimer); }
+
+  // ---------------------------------------------------------------- live events
+
+  function liveUpdate() {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(async () => {
+      await loadApps();
+      if ((view.type === "all" || view.type === "app") && $("list").scrollTop < 80) {
+        const prevTop = rows[0] && rows[0].id;
+        await load(true);
+        if (rows[0] && rows[0].id !== prevTop) renderNotes($("list"), rows[0].id);
+      }
+    }, 350);
   }
 
-  function closePair() {
-    $("pairModal").hidden = true;
-    clearInterval(pairTimer);
-  }
-
-  // ---------- events from Rust ----------
   function onBridge(ev) {
     switch (ev.kind) {
-      case "device_paired":
-        closePair();
-        toast(t("pairedOk", { name: ev.device.name }));
-        refresh();
-        break;
+      case "device_paired": closePair(); toast(t("pairedOk", { name: ev.device.name })); refresh(); break;
       case "device_connected":
-      case "device_disconnected":
-        refresh();
-        break;
-      case "notification": {
-        const n = { ...ev.notification, deviceId: ev.deviceId };
-        notes = notes.filter((x) => !(x.deviceId === n.deviceId && x.key === n.key));
-        notes.unshift(n);
-        notes = notes.slice(0, 200);
-        renderFeed();
-        break;
-      }
-      case "notification_removed":
-        // Keep it in the feed (history); the phone dismissed it.
-        break;
-      case "clipboard":
-        toast(t("phoneClipboard", { name: deviceName(ev.deviceId) }));
-        break;
-      case "battery":
-        batteries[ev.deviceId] = { level: ev.level, charging: ev.charging };
-        renderDevices();
-        break;
+      case "device_disconnected": refresh(); break;
+      case "notification": liveUpdate(); break;
+      case "clipboard": toast(t("phoneClipboard", { name: deviceName(ev.deviceId) })); break;
+      case "battery": batteries[ev.deviceId] = { level: ev.level, charging: ev.charging }; renderDevices(); break;
     }
   }
 
-  // ---------- wire up ----------
+  // ---------------------------------------------------------------- wire up
+
   $("btnPair").onclick = openPair;
   $("btnPairClose").onclick = closePair;
   $("btnNewCode").onclick = newCode;
+  $("btnBack").onclick = () => go({ type: "sms" });
   $("btnSettings").onclick = () => { renderSettings(); $("settingsModal").hidden = false; };
   $("btnSettingsClose").onclick = () => ($("settingsModal").hidden = true);
-  $("btnClear").onclick = () => { notes = []; renderFeed(); };
   $("lang").onchange = (e) => { lang = e.target.value; localStorage.setItem("lang", lang); applyLang(); };
   $("optClipboard").onchange = async (e) => { await invoke("set_clipboard_sync", { enabled: e.target.checked }); refresh(); };
   $("optToasts").onchange = async (e) => { await invoke("set_toasts", { enabled: e.target.checked }); refresh(); };
+  let searchTimer = null;
+  $("search").addEventListener("input", (e) => {
+    search = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => load(true), 250);
+  });
   for (const m of ["pairModal", "settingsModal"]) {
     $(m).addEventListener("click", (e) => { if (e.target.id === m) (m === "pairModal" ? closePair() : ($(m).hidden = true)); });
   }
-  setInterval(() => { renderFeed(); renderStatus(); }, 60000);
   setInterval(refresh, 15000); // picks up network/IP changes
 
   listen("bridge", (e) => onBridge(e.payload));
-  applyLang();
-  refresh();
+  listen("clip_sent", () => toast(t("clipSent")));
+  listen("sms", async (e) => {
+    await refresh();
+    if (e.payload.added) toast(t("smsSynced", { n: num(e.payload.added) }));
+    if (view.type === "sms" || view.type === "thread") load(true);
+  });
+
+  (async () => { await refresh(); await loadApps(); applyLang(); })();
 })();
