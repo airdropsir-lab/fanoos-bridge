@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bridge_core::history::{AppSummary, History, NotificationQuery, SmsThread, StoredNotification, StoredSms};
 use bridge_core::{Bridge, BridgeConfig, BridgeEvent, DeviceView, PairingInfo, DEFAULT_PORT};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
@@ -18,11 +20,17 @@ use tauri_plugin_notification::NotificationExt;
 struct Settings {
     clipboard_sync: bool,
     toasts: bool,
+    /// Apps whose notifications are kept in history but not shown as Windows notifications.
+    muted_apps: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { clipboard_sync: true, toasts: true }
+        Settings {
+            clipboard_sync: true,
+            toasts: true,
+            muted_apps: vec!["com.android.systemui".to_string()],
+        }
     }
 }
 
@@ -31,6 +39,8 @@ struct Shared {
     settings_path: PathBuf,
     clipboard_sync: AtomicBool,
     toasts: AtomicBool,
+    muted: Mutex<HashSet<String>>,
+    history: History,
     /// Last clipboard text we saw or wrote, so we never echo a phone's text back to it.
     last_clip: Mutex<String>,
 }
@@ -40,6 +50,7 @@ impl Shared {
         let s = Settings {
             clipboard_sync: self.clipboard_sync.load(Ordering::Relaxed),
             toasts: self.toasts.load(Ordering::Relaxed),
+            muted_apps: self.muted.lock().unwrap().iter().cloned().collect(),
         };
         if let Ok(json) = serde_json::to_vec_pretty(&s) {
             let _ = std::fs::write(&self.settings_path, json);
@@ -59,6 +70,8 @@ struct Overview {
     devices: Vec<DeviceView>,
     clipboard_sync: bool,
     toasts: bool,
+    muted_apps: Vec<String>,
+    sms_threads: i64,
     version: String,
 }
 
@@ -73,6 +86,8 @@ fn overview(state: State<'_, AppState>, app: AppHandle) -> Overview {
         devices: s.bridge.devices(),
         clipboard_sync: s.clipboard_sync.load(Ordering::Relaxed),
         toasts: s.toasts.load(Ordering::Relaxed),
+        muted_apps: s.muted.lock().unwrap().iter().cloned().collect(),
+        sms_threads: s.history.sms_count().unwrap_or(0),
         version: app.package_info().version.to_string(),
     }
 }
@@ -108,6 +123,62 @@ fn copy_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn apps(state: State<'_, AppState>) -> Result<Vec<AppSummary>, String> {
+    state.history.apps().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn notifications(
+    state: State<'_, AppState>,
+    pkg: Option<String>,
+    search: Option<String>,
+    before_id: Option<i64>,
+    limit: Option<u32>,
+) -> Result<Vec<StoredNotification>, String> {
+    let q = NotificationQuery { pkg, search, before_id, limit: limit.unwrap_or(60) };
+    state.history.notifications(&q).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_app_history(state: State<'_, AppState>, pkg: String) -> Result<usize, String> {
+    state.history.delete_app(&pkg).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_history(state: State<'_, AppState>) -> Result<usize, String> {
+    state.history.clear_notifications().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_app_muted(state: State<'_, AppState>, pkg: String, muted: bool) {
+    {
+        let mut m = state.muted.lock().unwrap();
+        if muted {
+            m.insert(pkg);
+        } else {
+            m.remove(&pkg);
+        }
+    }
+    state.save_settings();
+}
+
+#[tauri::command]
+fn sms_threads(state: State<'_, AppState>, search: Option<String>) -> Result<Vec<SmsThread>, String> {
+    state.history.sms_threads(search.as_deref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sms_messages(state: State<'_, AppState>, device_id: String, thread: i64) -> Result<Vec<StoredSms>, String> {
+    state.history.sms_messages(&device_id, thread).map_err(|e| e.to_string())
+}
+
+/// Asks connected phones to resend their recent SMS. Returns how many phones were asked.
+#[tauri::command]
+fn sync_sms(state: State<'_, AppState>) -> usize {
+    state.bridge.request_sms_sync(1000)
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -123,7 +194,7 @@ fn pc_name() -> String {
 }
 
 /// Watches the PC clipboard and sends new text to connected phones.
-fn spawn_clipboard_watcher(shared: AppState) {
+fn spawn_clipboard_watcher(app: AppHandle, shared: AppState) {
     std::thread::spawn(move || {
         let mut cb = loop {
             match arboard::Clipboard::new() {
@@ -147,7 +218,10 @@ fn spawn_clipboard_watcher(shared: AppState) {
             if *last != text {
                 *last = text.clone();
                 drop(last);
-                shared.bridge.send_clipboard(&text);
+                let sent = shared.bridge.send_clipboard(&text);
+                if sent > 0 {
+                    let _ = app.emit("clip_sent", sent);
+                }
             }
         }
     });
@@ -155,19 +229,31 @@ fn spawn_clipboard_watcher(shared: AppState) {
 
 fn handle_event(app: &AppHandle, shared: &AppState, ev: &BridgeEvent) {
     match ev {
-        BridgeEvent::Notification { notification: n, .. } if shared.toasts.load(Ordering::Relaxed) => {
-            let title = match (n.app_name.is_empty(), n.title.is_empty()) {
-                (false, false) => format!("{} · {}", n.app_name, n.title),
-                (false, true) => n.app_name.clone(),
-                _ => n.title.clone(),
-            };
-            let _ = app.notification().builder().title(title).body(n.text.clone()).show();
+        BridgeEvent::Notification { device_id, notification: n } => {
+            let is_new = shared.history.add_notification(device_id, n).ok().flatten().is_some();
+            if !is_new {
+                return; // exact repeat (e.g. re-sent after reconnect)
+            }
+            let muted = shared.muted.lock().unwrap().contains(&n.pkg);
+            if shared.toasts.load(Ordering::Relaxed) && !muted {
+                let title = match (n.app_name.is_empty(), n.title.is_empty()) {
+                    (false, false) => format!("{} · {}", n.app_name, n.title),
+                    (false, true) => n.app_name.clone(),
+                    _ => n.title.clone(),
+                };
+                let _ = app.notification().builder().title(title).body(n.text.clone()).show();
+            }
         }
         BridgeEvent::Clipboard { text, .. } if shared.clipboard_sync.load(Ordering::Relaxed) => {
             *shared.last_clip.lock().unwrap() = text.clone();
             if let Ok(mut c) = arboard::Clipboard::new() {
                 let _ = c.set_text(text.clone());
             }
+        }
+        BridgeEvent::SmsBatch { device_id, items, done } => {
+            let added = shared.history.add_sms(device_id, items).unwrap_or(0);
+            let _ = app.emit("sms", serde_json::json!({ "added": added, "done": done }));
+            return;
         }
         _ => {}
     }
@@ -183,7 +269,15 @@ fn main() {
             remove_device,
             set_clipboard_sync,
             set_toasts,
-            copy_text
+            copy_text,
+            apps,
+            notifications,
+            delete_app_history,
+            clear_history,
+            set_app_muted,
+            sms_threads,
+            sms_messages,
+            sync_sms
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -207,15 +301,18 @@ fn main() {
                 etx,
             ))?;
 
+            let history = History::open(&data_dir.join("history.db"))?;
             let shared: AppState = Arc::new(Shared {
                 bridge,
+                muted: Mutex::new(settings.muted_apps.iter().cloned().collect()),
+                history,
                 settings_path,
                 clipboard_sync: AtomicBool::new(settings.clipboard_sync),
                 toasts: AtomicBool::new(settings.toasts),
                 last_clip: Mutex::new(String::new()),
             });
             app.manage(shared.clone());
-            spawn_clipboard_watcher(shared.clone());
+            spawn_clipboard_watcher(app.handle().clone(), shared.clone());
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
