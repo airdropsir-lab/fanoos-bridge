@@ -3,6 +3,7 @@
 //! Platform independent (no UI, no Windows APIs) so it can be tested anywhere.
 //! The Windows app wraps it and turns [`BridgeEvent`]s into toasts and UI updates.
 
+pub mod history;
 pub mod identity;
 pub mod protocol;
 pub mod store;
@@ -23,7 +24,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
-pub use protocol::{FromPc, FromPhone, PhoneNotification};
+pub use protocol::{FromPc, FromPhone, PhoneNotification, SmsItem};
 use store::{DeviceStore, PairedDevice};
 
 pub const DEFAULT_PORT: u16 = 47821;
@@ -79,6 +80,7 @@ pub enum BridgeEvent {
     NotificationRemoved { device_id: String, key: String },
     Clipboard { device_id: String, text: String },
     Battery { device_id: String, level: u8, charging: bool },
+    SmsBatch { device_id: String, items: Vec<SmsItem>, done: bool },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -267,6 +269,15 @@ impl Bridge {
         sessions
             .values()
             .filter(|s| s.tx.send(FromPc::Clipboard { text: text.to_string() }).is_ok())
+            .count()
+    }
+
+    /// Asks every connected phone to send its latest `limit` SMS again.
+    pub fn request_sms_sync(&self, limit: u32) -> usize {
+        let sessions = self.inner.sessions.lock().unwrap();
+        sessions
+            .values()
+            .filter(|s| s.tx.send(FromPc::SyncRequest { sms: true, sms_limit: limit }).is_ok())
             .count()
     }
 
@@ -487,6 +498,8 @@ async fn session_loop(
                         Some(BridgeEvent::Clipboard { device_id: id, text }),
                     FromPhone::Battery { level, charging } =>
                         Some(BridgeEvent::Battery { device_id: id, level: level.min(100), charging }),
+                    FromPhone::SmsBatch { items, done } =>
+                        Some(BridgeEvent::SmsBatch { device_id: id, items, done }),
                     FromPhone::Ping => { send(sink, &FromPc::Pong).await?; None }
                     _ => None,
                 };
