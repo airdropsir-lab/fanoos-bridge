@@ -85,6 +85,10 @@
     <string name="mirror_request_title">%1$s می‌خواهد صفحه گوشی را نمایش دهد</string>
     <string name="mirror_request_text">برای اجازه نمایش صفحه بزنید</string>
     <string name="opt_photos">ارسال خودکار عکس‌های جدید به کامپیوتر</string>
+    <string name="opt_awake">روشن ماندن صفحه گوشی هنگام نمایش روی کامپیوتر</string>
+    <string name="opt_keep_perm">مجوز نمایش صفحه هر بار پرسیده نشود</string>
+    <string name="opt_dim">کم‌نور کردن صفحه گوشی هنگام نمایش روی کامپیوتر</string>
+    <string name="dim_needs_control">برای کم‌نور کردن، «کنترل از کامپیوتر» باید روشن باشد</string>
     <string name="web_open">اشتراک با مرورگر (بدون نصب روی کامپیوتر)</string>
     <string name="web_title">اشتراک با مرورگر</string>
     <string name="web_how">روی هر کامپیوتری که به همین وای‌فای وصل است، این آدرس را در مرورگر باز کنید و رمز را وارد کنید (یا کد را اسکن کنید):</string>
