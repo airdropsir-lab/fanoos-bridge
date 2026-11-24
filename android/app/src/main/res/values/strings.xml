@@ -85,6 +85,10 @@
     <string name="mirror_request_title">%1$s wants to show your screen</string>
     <string name="mirror_request_text">Tap to allow screen sharing</string>
     <string name="opt_photos">Send new photos to PC automatically</string>
+    <string name="opt_awake">Keep the phone screen on while it is shown on the PC</string>
+    <string name="opt_keep_perm">Don\'t ask for screen permission every time</string>
+    <string name="opt_dim">Dim the phone screen while it is shown on the PC</string>
+    <string name="dim_needs_control">Dimming needs \"Control from PC\" turned on</string>
     <string name="web_open">Share with a browser (no install on the PC)</string>
     <string name="web_title">Browser sharing</string>
     <string name="web_how">On any computer on the same Wi-Fi, open this address in a browser and enter the PIN (or scan the code):</string>
