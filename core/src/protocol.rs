@@ -32,7 +32,23 @@ pub struct PhoneNotification {
     pub time: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The notification has a direct-reply action (messaging apps).
+    #[serde(default)]
+    pub can_reply: bool,
 }
+
+/// A file being offered by either side. Chunks follow as `file_chunk` (base64).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FileOffer {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    #[serde(default)]
+    pub mime: String,
+}
+
+pub const FILE_CHUNK_BYTES: usize = 128 * 1024;
+pub const FILE_WINDOW: u64 = 8;
 
 /// One SMS from the phone. `kind`: 1 = received, 2 = sent (Android's Telephony.Sms.TYPE).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -87,6 +103,34 @@ pub enum FromPhone {
         #[serde(default)]
         done: bool,
     },
+    /// Result of a `reply` request.
+    ReplyResult {
+        key: String,
+        ok: bool,
+    },
+    /// Result of a `send_sms` request.
+    SmsSent {
+        id: String,
+        ok: bool,
+        #[serde(default)]
+        error: String,
+    },
+    FileOffer(FileOffer),
+    FileChunk {
+        id: String,
+        seq: u64,
+        data: String,
+    },
+    FileAck {
+        id: String,
+        seq: u64,
+    },
+    FileDone {
+        id: String,
+    },
+    FileCancel {
+        id: String,
+    },
     Ping,
     Pong,
 }
@@ -108,6 +152,15 @@ pub enum FromPc {
     /// Ask the phone to (re)send its SMS history.
     #[serde(rename_all = "camelCase")]
     SyncRequest { sms: bool, sms_limit: u32 },
+    /// Answer a notification through its direct-reply action.
+    Reply { key: String, text: String },
+    /// Send an SMS from the phone.
+    SendSms { id: String, to: String, text: String },
+    FileOffer(FileOffer),
+    FileChunk { id: String, seq: u64, data: String },
+    FileAck { id: String, seq: u64 },
+    FileDone { id: String },
+    FileCancel { id: String },
     Ping,
     Pong,
 }
@@ -161,5 +214,20 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(m, FromPhone::SmsBatch { ref items, done: true } if items[0].body == "hi"));
+
+        let s = serde_json::to_string(&FromPc::Reply { key: "k".into(), text: "ok".into() }).unwrap();
+        assert_eq!(s, r#"{"type":"reply","key":"k","text":"ok"}"#);
+        let s = serde_json::to_string(&FromPc::FileOffer(FileOffer {
+            id: "f".into(),
+            name: "a.txt".into(),
+            size: 3,
+            mime: "text/plain".into(),
+        }))
+        .unwrap();
+        assert_eq!(s, r#"{"type":"file_offer","id":"f","name":"a.txt","size":3,"mime":"text/plain"}"#);
+        let m: FromPhone = serde_json::from_str(r#"{"type":"file_chunk","id":"f","seq":0,"data":"YWJj"}"#).unwrap();
+        assert!(matches!(m, FromPhone::FileChunk { seq: 0, .. }));
+        let m: FromPhone = serde_json::from_str(r#"{"type":"sms_sent","id":"s1","ok":true}"#).unwrap();
+        assert!(matches!(m, FromPhone::SmsSent { ok: true, .. }));
     }
 }

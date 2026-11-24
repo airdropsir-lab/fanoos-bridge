@@ -3,6 +3,7 @@
 //! Platform independent (no UI, no Windows APIs) so it can be tested anywhere.
 //! The Windows app wraps it and turns [`BridgeEvent`]s into toasts and UI updates.
 
+pub mod files;
 pub mod history;
 pub mod identity;
 pub mod protocol;
@@ -84,6 +85,12 @@ pub enum BridgeEvent {
     Clipboard { device_id: String, text: String },
     Battery { device_id: String, level: u8, charging: bool },
     SmsBatch { device_id: String, items: Vec<SmsItem>, done: bool },
+    ReplyResult { device_id: String, key: String, ok: bool },
+    SmsSent { device_id: String, id: String, ok: bool, error: String },
+    /// `incoming`: phone -> PC. `done`/`size` in bytes.
+    FileProgress { device_id: String, id: String, name: String, done: u64, size: u64, incoming: bool },
+    /// `path`: where a received file was saved (or the sent file).
+    FileDone { device_id: String, id: String, name: String, path: Option<String>, incoming: bool, ok: bool },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -115,6 +122,8 @@ pub(crate) struct Inner {
     acceptor: tokio_rustls::TlsAcceptor,
     relays: Vec<relay::RelayServer>,
     relay_tasks: Mutex<HashMap<String, Vec<tokio::task::AbortHandle>>>,
+    files_dir: Mutex<PathBuf>,
+    transfers: Mutex<files::Transfers>,
 }
 
 pub struct Bridge {
@@ -190,6 +199,8 @@ impl Bridge {
             acceptor: tokio_rustls::TlsAcceptor::from(identity.tls.clone()),
             relays,
             relay_tasks: Mutex::new(HashMap::new()),
+            files_dir: Mutex::new(cfg.data_dir.join("received")),
+            transfers: Mutex::new(files::Transfers::default()),
         });
 
         let acceptor = inner.acceptor.clone();
@@ -312,6 +323,35 @@ impl Bridge {
         self.inner.sessions.lock().unwrap().remove(id);
         relay::stop_device(&self.inner, id);
         self.inner.store.lock().unwrap().remove(id)
+    }
+
+    /// Folder where files from phones are saved.
+    pub fn set_files_dir(&self, dir: PathBuf) {
+        *self.inner.files_dir.lock().unwrap() = dir;
+    }
+
+    fn send_to(&self, device_id: &str, m: FromPc) -> bool {
+        self.inner.sessions.lock().unwrap().get(device_id).map(|s| s.tx.send(m).is_ok()).unwrap_or(false)
+    }
+
+    /// Answers a phone notification through its direct-reply action.
+    pub fn reply(&self, device_id: &str, key: &str, text: &str) -> bool {
+        !text.trim().is_empty() && self.send_to(device_id, FromPc::Reply { key: key.into(), text: text.into() })
+    }
+
+    /// Sends an SMS from the phone. Returns the request id (echoed back in `SmsSent`).
+    pub fn send_sms(&self, device_id: &str, to: &str, text: &str) -> Option<String> {
+        if to.trim().is_empty() || text.trim().is_empty() {
+            return None;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let m = FromPc::SendSms { id: id.clone(), to: to.trim().into(), text: text.into() };
+        self.send_to(device_id, m).then_some(id)
+    }
+
+    /// Starts sending a file to a phone. Progress arrives as `FileProgress`/`FileDone` events.
+    pub fn send_file(&self, device_id: &str, path: PathBuf) -> Result<String, String> {
+        files::send_file(self.inner.clone(), device_id.to_string(), path)
     }
 
     pub fn connected_names(&self) -> Vec<String> {
@@ -486,6 +526,7 @@ pub(crate) async fn handle_stream<S: Io>(
     if sessions.get(&device_id).map(|s| s.conn_id) == Some(conn_id) {
         sessions.remove(&device_id);
         drop(sessions);
+        files::on_disconnect(&inner, &device_id);
         let _ = inner.events.send(BridgeEvent::DeviceDisconnected { id: device_id });
     }
     result
@@ -541,6 +582,14 @@ async fn session_loop<S: Io>(
                         Some(BridgeEvent::Battery { device_id: id, level: level.min(100), charging }),
                     FromPhone::SmsBatch { items, done } =>
                         Some(BridgeEvent::SmsBatch { device_id: id, items, done }),
+                    FromPhone::ReplyResult { key, ok } => Some(BridgeEvent::ReplyResult { device_id: id, key, ok }),
+                    FromPhone::SmsSent { id: req, ok, error } =>
+                        Some(BridgeEvent::SmsSent { device_id: id, id: req, ok, error }),
+                    FromPhone::FileOffer(offer) => { files::on_offer(inner, device_id, offer); None }
+                    FromPhone::FileChunk { id: fid, seq, data } => { files::on_chunk(inner, device_id, &fid, seq, &data); None }
+                    FromPhone::FileDone { id: fid } => { files::on_done(inner, &fid); None }
+                    FromPhone::FileAck { id: fid, seq } => { files::on_ack(inner, &fid, seq); None }
+                    FromPhone::FileCancel { id: fid } => { files::on_cancel(inner, &fid); None }
                     FromPhone::Ping => { send(sink, &FromPc::Pong).await?; None }
                     _ => None,
                 };

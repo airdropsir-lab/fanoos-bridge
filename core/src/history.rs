@@ -290,6 +290,7 @@ mod tests {
             sub_text: String::new(),
             time,
             icon: Some("aWNvbg==".into()),
+            can_reply: false,
         }
     }
 
