@@ -38,6 +38,9 @@ object Relay {
     )
 
     private val EOF = ByteArray(0)
+
+    /** Why the last [open] failed: "relay_nopeer" or "relay_failed:<reason>". */
+    @Volatile var lastError: String? = null
     private val clients = HashMap<String, OkHttpClient>()
 
     fun sha256Hex(s: String): String =
@@ -57,6 +60,7 @@ object Relay {
 
     /** Returns a local port piped to the PC through the fastest relay, or null. */
     suspend fun open(room: String): Tunnel? {
+        lastError = null
         if (SERVERS.isEmpty()) return null
         val local = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val winner = CompletableDeferred<Attempt?>()
@@ -66,9 +70,10 @@ object Relay {
         attempts.forEach { a ->
             val listener = object : WebSocketListener() {
                 private var failed = false
-                private fun fail() {
+                private fun fail(reason: String) {
                     if (failed) return
                     failed = true
+                    lastError = reason
                     a.queue.put(EOF)
                     if (failures.incrementAndGet() == attempts.size) winner.complete(null)
                 }
@@ -78,7 +83,7 @@ object Relay {
                         if (!winner.complete(a)) webSocket.close(1000, null)
                     } else {
                         webSocket.close(1000, null)
-                        fail()
+                        fail(if (text.contains("nopeer")) "relay_nopeer" else "relay_failed:" + text.take(60))
                     }
                 }
 
@@ -90,14 +95,16 @@ object Relay {
                     webSocket.close(1000, null)
                 }
 
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = fail()
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = fail()
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = fail("relay_failed:closed $code")
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                    fail("relay_failed:" + (response?.code?.let { "HTTP $it" } ?: t.javaClass.simpleName + " " + (t.message ?: "")).take(80))
             }
             val req = Request.Builder().url("${a.server.url}?room=$room&role=phone&v=1").build()
             a.ws = client(a.server.pin).newWebSocket(req, listener)
         }
 
-        val w = withTimeoutOrNull(9000) { winner.await() }
+        val w = withTimeoutOrNull(12_000) { winner.await() }
+        if (w == null && lastError == null) lastError = "relay_failed:timeout"
         attempts.filter { it !== w }.forEach { it.ws.cancel() }
         if (w == null) {
             runCatching { local.close() }

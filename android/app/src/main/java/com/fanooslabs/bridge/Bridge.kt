@@ -49,7 +49,7 @@ object Bridge {
     private val _state = MutableStateFlow(State.UNPAIRED)
     val state: StateFlow<State> = _state
 
-    /** Last problem: "invalid_token", "unauthorized", "unreachable" or null. */
+    /** Last problem: "invalid_token", "unauthorized", "unreachable", "relay_nopeer", "relay_failed:..." or null. */
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
@@ -145,8 +145,10 @@ object Bridge {
             val port = pair?.port ?: Prefs.port
             val hosts = pair?.hosts ?: Prefs.hosts
 
-            var outcome = tryHosts(hosts, port, fp, pair)
-            if (outcome == Outcome.UNREACHABLE) {
+            // On mobile data the PC can't be on the same network: skip straight to the relay.
+            val local = pair != null || onLocalNetwork()
+            var outcome = if (local) tryHosts(hosts, port, fp, pair) else Outcome.UNREACHABLE
+            if (outcome == Outcome.UNREACHABLE && local) {
                 val found = Discovery.find(app, fp)
                 if (found != null) {
                     if (pair == null) {
@@ -162,9 +164,12 @@ object Bridge {
                 if (tunnel != null) {
                     try {
                         outcome = openSession("127.0.0.1", tunnel.port, fp, null, viaRelay = true)
+                        if (outcome == Outcome.UNREACHABLE) _error.value = "relay_failed:session"
                     } finally {
                         tunnel.close()
                     }
+                } else {
+                    _error.value = Relay.lastError ?: "relay_failed:unknown"
                 }
             }
 
@@ -180,7 +185,7 @@ object Bridge {
 
             _state.value = State.DISCONNECTED
             withTimeoutOrNull(backoff) { kicks.receive() }
-            backoff = (backoff * 2).coerceAtMost(30_000L)
+            backoff = (backoff * 2).coerceAtMost(15_000L)
         }
     }
 
@@ -317,6 +322,19 @@ object Bridge {
         } finally {
             if (!ended.isCompleted) ws.cancel()
         }
+    }
+
+    /** The phone switched network (Wi-Fi <-> mobile data): drop the old link and reconnect now. */
+    fun onNetworkChanged() {
+        live?.cancel()
+        kick()
+    }
+
+    private fun onLocalNetwork(): Boolean {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun lanReachable(): Boolean = Prefs.hosts.take(3).any { h ->
