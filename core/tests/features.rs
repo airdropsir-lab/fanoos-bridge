@@ -207,5 +207,18 @@ async fn reply_sms_and_files() {
         BridgeEvent::Frame { data, .. } => assert_eq!(data.last(), Some(&0xAA)),
         _ => unreachable!(),
     }
+
+    // Photo sync: files can go to a sub-folder ("../" can't escape it).
+    ws.send(Message::Text(r#"{"type":"file_offer","id":"ph1","name":"IMG_1.jpg","size":1,"folder":"../Photos"}"#.into()))
+        .await
+        .unwrap();
+    let b64x = b64.encode("x");
+    ws.send(Message::Text(format!(r#"{{"type":"file_chunk","id":"ph1","seq":0,"data":"{b64x}"}}"#))).await.unwrap();
+    assert_eq!(recv_json(&mut ws).await["type"], "file_ack");
+    ws.send(Message::Text(r#"{"type":"file_done","id":"ph1"}"#.into())).await.unwrap();
+    match next_matching(&mut events, |e| matches!(e, BridgeEvent::FileDone { incoming: true, .. })).await {
+        BridgeEvent::FileDone { path, .. } => assert_eq!(std::path::PathBuf::from(path.unwrap()), inbox.join("Photos").join("IMG_1.jpg")),
+        _ => unreachable!(),
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
