@@ -118,6 +118,17 @@ object Bridge {
     val isConnected: Boolean get() = _state.value == State.CONNECTED && live != null
     val isPairing: Boolean get() = pendingPair != null
 
+    /**
+     * Sends a binary packet (screen sharing). `droppable` packets are skipped while the
+     * connection is congested, so the picture stays live instead of lagging behind.
+     */
+    fun sendBinary(data: ByteArray, droppable: Boolean): Boolean {
+        val ws = live ?: return false
+        if (_state.value != State.CONNECTED) return false
+        if (droppable && ws.queueSize() > 1_500_000) return false
+        return ws.send(okio.ByteString.of(*data))
+    }
+
     /** Sends a message. Notifications may be queued briefly while offline. */
     fun send(json: JSONObject, queueIfOffline: Boolean = false): Boolean {
         val ws = live
@@ -279,6 +290,9 @@ object Bridge {
                     "ring_stop" -> Ringer.stop()
                     "media_cmd" -> m.optString("action").let { a -> main.post { MediaWatch.command(a) } }
                     "call_reject" -> CallWatch.reject(app)
+                    "mirror_start" -> ScreenMirror.request(app, m)
+                    "mirror_stop" -> ScreenMirror.stop()
+                    "input" -> main.post { ControlService.instance?.input(m) }
                 }
             }
 
@@ -295,7 +309,10 @@ object Bridge {
 
             private fun finish(webSocket: WebSocket) {
                 if (live === webSocket) live = null
-                if (welcomed) FileTransfer.onDisconnected(app)
+                if (welcomed) {
+                    FileTransfer.onDisconnected(app)
+                    ScreenMirror.stop()
+                }
                 ended.complete(
                     when {
                         welcomed -> Outcome.SESSION_ENDED

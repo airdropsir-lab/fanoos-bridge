@@ -59,6 +59,7 @@ class BridgeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         startInForeground(buildNotification(Bridge.state.value))
         ContextCompat.registerReceiver(
             this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -92,6 +93,8 @@ class BridgeService : Service() {
         smsObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         handler.removeCallbacks(smsChanged)
         scope.cancel()
+        ScreenMirror.stop()
+        if (instance === this) instance = null
         Bridge.stop()
         super.onDestroy()
     }
@@ -128,13 +131,30 @@ class BridgeService : Service() {
         runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { netCallback = cb }
     }
 
+    private var projecting = false
+
     private fun startInForeground(n: Notification) {
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        var type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIF_ID, n, type)
+        if (projecting && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        }
+        runCatching { ServiceCompat.startForeground(this, NOTIF_ID, n, type) }
+    }
+
+    /** Screen sharing needs the mediaProjection foreground-service type (Android 14+). */
+    fun enableProjection() {
+        projecting = true
+        startInForeground(buildNotification(Bridge.state.value))
+    }
+
+    fun disableProjection() {
+        if (!projecting) return
+        projecting = false
+        startInForeground(buildNotification(Bridge.state.value))
     }
 
     private fun buildNotification(s: Bridge.State): Notification {
@@ -168,6 +188,8 @@ class BridgeService : Service() {
 
     companion object {
         private const val NOTIF_ID = 1
+
+        @Volatile var instance: BridgeService? = null
 
         fun start(ctx: Context) {
             if (!Prefs.isPaired) return

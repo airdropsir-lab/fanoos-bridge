@@ -78,6 +78,9 @@ class MainActivity : AppCompatActivity() {
             askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS))
         }
         b.btnCalls.setOnClickListener { askCalls.launch(CallWatch.PERMISSIONS + Manifest.permission.READ_CONTACTS) }
+        b.btnControl.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
         b.btnFiles.setOnClickListener { startActivity(Intent(this, FilesActivity::class.java)) }
         b.btnAppInfo.setOnClickListener {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -182,6 +185,10 @@ class MainActivity : AppCompatActivity() {
         b.rowPostNotif.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
         b.btnPostNotif.visibility = if (postOk) View.GONE else View.VISIBLE
         b.okPostNotif.visibility = if (postOk) View.VISIBLE else View.GONE
+
+        val controlOk = ControlService.isEnabled(this)
+        b.btnControl.visibility = if (controlOk) View.GONE else View.VISIBLE
+        b.okControl.visibility = if (controlOk) View.VISIBLE else View.GONE
 
         val callsOk = CallWatch.hasPermission(this)
         b.btnCalls.visibility = if (callsOk) View.GONE else View.VISIBLE
