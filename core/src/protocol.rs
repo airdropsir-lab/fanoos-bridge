@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
+pub const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -135,6 +135,17 @@ pub enum FromPhone {
     Media(MediaState),
     /// Phone call state: `ringing`, `offhook` (in a call) or `idle`.
     Call(CallState),
+    /// Screen sharing: `waiting` (asking the user), `started`, `stopped` or `denied`.
+    MirrorState {
+        state: String,
+        #[serde(default)]
+        width: u32,
+        #[serde(default)]
+        height: u32,
+        /// Remote control (accessibility service) is enabled on the phone.
+        #[serde(default)]
+        control: bool,
+    },
     Ping,
     Pong,
 }
@@ -162,6 +173,27 @@ pub struct CallState {
     pub number: String,
     #[serde(default)]
     pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct InputEvent {
+    /// `tap`, `long`, `swipe`, `key` or `text`.
+    pub kind: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub x2: f32,
+    #[serde(default)]
+    pub y2: f32,
+    #[serde(default)]
+    pub ms: u32,
+    /// For `key`: back, home, recents, notifications, backspace, enter.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
 }
 
 /// Messages the PC sends.
@@ -197,6 +229,12 @@ pub enum FromPc {
     MediaCmd { action: String },
     /// Decline the ringing call.
     CallReject,
+    /// Start screen sharing. Video arrives as binary frames (see PROTOCOL.md).
+    #[serde(rename_all = "camelCase")]
+    MirrorStart { max_size: u32, bitrate: u32 },
+    MirrorStop,
+    /// Touch/keyboard input for remote control (coordinates are 0..1 of the screen).
+    Input(InputEvent),
     Ping,
     Pong,
 }
@@ -274,6 +312,17 @@ mod tests {
             r#"{"type":"media_cmd","action":"next"}"#
         );
         assert_eq!(serde_json::to_string(&FromPc::CallReject).unwrap(), r#"{"type":"call_reject"}"#);
+        assert_eq!(
+            serde_json::to_string(&FromPc::MirrorStart { max_size: 1280, bitrate: 4_000_000 }).unwrap(),
+            r#"{"type":"mirror_start","maxSize":1280,"bitrate":4000000}"#
+        );
+        let tap = InputEvent { kind: "tap".into(), x: 0.5, y: 0.25, ..Default::default() };
+        assert_eq!(
+            serde_json::to_string(&FromPc::Input(tap)).unwrap(),
+            r#"{"type":"input","kind":"tap","x":0.5,"y":0.25,"x2":0.0,"y2":0.0,"ms":0}"#
+        );
+        let m: FromPhone = serde_json::from_str(r#"{"type":"mirror_state","state":"started","width":720,"height":1600}"#).unwrap();
+        assert!(matches!(m, FromPhone::MirrorState { width: 720, .. }));
         let m: FromPhone = serde_json::from_str(r#"{"type":"sms_sent","id":"s1","ok":true}"#).unwrap();
         assert!(matches!(m, FromPhone::SmsSent { ok: true, .. }));
     }

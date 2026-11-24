@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
-pub use protocol::{CallState, FromPc, FromPhone, MediaState, PhoneNotification, SmsItem};
+pub use protocol::{CallState, FromPc, FromPhone, InputEvent, MediaState, PhoneNotification, SmsItem};
 use store::{DeviceStore, PairedDevice};
 
 pub const DEFAULT_PORT: u16 = 47821;
@@ -93,6 +93,10 @@ pub enum BridgeEvent {
     FileDone { device_id: String, id: String, name: String, path: Option<String>, incoming: bool, ok: bool },
     Media { device_id: String, media: MediaState },
     Call { device_id: String, call: CallState },
+    MirrorState { device_id: String, state: String, width: u32, height: u32, control: bool },
+    /// One binary video packet from the phone (never serialized; see PROTOCOL.md).
+    #[serde(skip)]
+    Frame { device_id: String, data: Vec<u8> },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -367,6 +371,20 @@ impl Bridge {
         self.send_to(device_id, FromPc::CallReject)
     }
 
+    /// Asks the phone to share its screen (the user confirms on the phone).
+    pub fn mirror_start(&self, device_id: &str, max_size: u32, bitrate: u32) -> bool {
+        self.send_to(device_id, FromPc::MirrorStart { max_size, bitrate })
+    }
+
+    pub fn mirror_stop(&self, device_id: &str) -> bool {
+        self.send_to(device_id, FromPc::MirrorStop)
+    }
+
+    /// Remote-control input (tap, swipe, keys, text) for a shared screen.
+    pub fn send_input(&self, device_id: &str, input: InputEvent) -> bool {
+        self.send_to(device_id, FromPc::Input(input))
+    }
+
     /// Starts sending a file to a phone. Progress arrives as `FileProgress`/`FileDone` events.
     pub fn send_file(&self, device_id: &str, path: PathBuf) -> Result<String, String> {
         files::send_file(self.inner.clone(), device_id.to_string(), path)
@@ -583,6 +601,10 @@ async fn session_loop<S: Io>(
                 let text = match msg {
                     Message::Text(t) => t,
                     Message::Ping(p) => { let _ = sink.send(Message::Pong(p)).await; continue; }
+                    Message::Binary(data) => {
+                        let _ = inner.events.send(BridgeEvent::Frame { device_id: device_id.to_string(), data });
+                        continue;
+                    }
                     Message::Close(_) => return Ok(()),
                     _ => continue,
                 };
@@ -610,6 +632,8 @@ async fn session_loop<S: Io>(
                     FromPhone::FileCancel { id: fid } => { files::on_cancel(inner, &fid); None }
                     FromPhone::Media(media) => Some(BridgeEvent::Media { device_id: id, media }),
                     FromPhone::Call(call) => Some(BridgeEvent::Call { device_id: id, call }),
+                    FromPhone::MirrorState { state, width, height, control } =>
+                        Some(BridgeEvent::MirrorState { device_id: id, state, width, height, control }),
                     FromPhone::Ping => { send(sink, &FromPc::Pong).await?; None }
                     _ => None,
                 };
