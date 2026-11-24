@@ -133,6 +133,7 @@
           el("span", { class: "pill" + (d.connected ? "" : " off") }, d.connected ? (d.remote ? t("connectedRemote") : t("connected")) : t("offline"))),
         el("div", { class: "meta" }, meta),
         el("div", { class: "dev-actions" },
+          d.connected ? el("button", { class: "btn small ghost", onclick: () => openMirror(d) }, "🖥 " + t("showScreen")) : null,
           d.connected ? el("button", { class: "btn small " + (ringing[d.id] ? "primary" : "ghost"), onclick: () => ringPhone(d.id) },
             ringing[d.id] ? "🔕 " + t("stopRing") : "🔔 " + t("findPhone")) : null,
           confirmBtn(`rm-${d.id}`, t("remove"), t("removeSure"), async () => { await invoke("remove_device", { id: d.id }); refresh(); }))));
@@ -164,16 +165,188 @@
     $("mediaNext").onclick = () => cmd("next");
   }
 
+  // ---------------------------------------------------------------- screen sharing
+
+  const mir = { device: null, decoder: null, configured: false, width: 0, height: 0, control: false, down: null, textBuf: "", textTimer: null };
+
+  function openMirror(d) {
+    mir.device = d;
+    $("mirrorName").textContent = d.name;
+    $("mirror").hidden = false;
+    startMirror();
+  }
+
+  async function startMirror() {
+    resetDecoder();
+    setMirrorStatus(t("mirrorWaiting"));
+    const ch = new tauri.core.Channel();
+    ch.onmessage = (msg) => onVideo(msg instanceof ArrayBuffer ? msg : new Uint8Array(msg).buffer);
+    const big = $("mirrorQuality").value === "1080";
+    const ok = await invoke("mirror_start", {
+      deviceId: mir.device.id,
+      maxSize: big ? 1920 : 1280,
+      bitrate: (mir.device.remote ? 0.5 : 1) * (big ? 8_000_000 : 4_000_000),
+      channel: ch,
+    }).catch(() => false);
+    if (!ok) { setMirrorStatus(t("syncNoPhone")); }
+  }
+
+  function closeMirror() {
+    if (mir.device) invoke("mirror_stop", { deviceId: mir.device.id }).catch(() => {});
+    resetDecoder();
+    mir.device = null;
+    $("mirror").hidden = true;
+  }
+
+  function resetDecoder() {
+    try { mir.decoder && mir.decoder.state !== "closed" && mir.decoder.close(); } catch (e) {}
+    mir.decoder = null; mir.configured = false;
+  }
+
+  function setMirrorStatus(text) {
+    $("mirrorStatus").textContent = text || "";
+    $("mirrorStatus").hidden = !text;
+  }
+
+  // H.264 codec string ("avc1.PPCCLL") from the SPS in an Annex-B packet.
+  function avcCodec(u8) {
+    for (let i = 0; i + 7 < u8.length; i++) {
+      if (u8[i] === 0 && u8[i + 1] === 0 && u8[i + 2] === 1 && (u8[i + 3] & 0x1f) === 7) {
+        const h = (b) => b.toString(16).padStart(2, "0");
+        return "avc1." + h(u8[i + 4]) + h(u8[i + 5]) + h(u8[i + 6]);
+      }
+    }
+    return null;
+  }
+
+  function onVideo(buf) {
+    if (!mir.device || buf.byteLength < 11) return;
+    const u8 = new Uint8Array(buf);
+    const flags = u8[1];
+    if (flags & 1) return; // codec config alone (key frames carry it too)
+    const key = (flags & 2) !== 0;
+    const ts = Number(new DataView(buf).getBigUint64(2));
+    const data = u8.subarray(10);
+    if (!mir.configured) {
+      if (!key) return;
+      const codec = avcCodec(data);
+      if (!codec || typeof VideoDecoder === "undefined") { setMirrorStatus(t("mirrorUnsupported")); return; }
+      const canvas = $("mirrorCanvas");
+      const ctx = canvas.getContext("2d");
+      mir.decoder = new VideoDecoder({
+        output: (frame) => {
+          if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+            canvas.width = frame.displayWidth; canvas.height = frame.displayHeight;
+          }
+          ctx.drawImage(frame, 0, 0);
+          frame.close();
+          setMirrorStatus("");
+        },
+        error: (e) => { console.error(e); mir.configured = false; },
+      });
+      mir.decoder.configure({ codec, optimizeForLatency: true });
+      mir.configured = true;
+    }
+    if (!key && mir.decoder.decodeQueueSize > 8) return; // fall behind: skip until next key frame
+    try { mir.decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: ts, data })); }
+    catch (e) { console.error(e); mir.configured = false; }
+  }
+
+  function onMirrorState(ev) {
+    if (!mir.device || ev.deviceId !== mir.device.id) return;
+    mir.control = ev.control;
+    $("mirrorHint").hidden = ev.state !== "started" || ev.control;
+    switch (ev.state) {
+      case "waiting": setMirrorStatus(t("mirrorWaiting")); break;
+      case "started": mir.width = ev.width; mir.height = ev.height; resetDecoder(); setMirrorStatus(t("mirrorLoading")); break;
+      case "denied": setMirrorStatus(t("mirrorDenied")); break;
+      case "stopped": setMirrorStatus(t("mirrorStopped")); break;
+    }
+  }
+
+  function sendInput(input) {
+    if (!mir.device) return;
+    invoke("mirror_input", { deviceId: mir.device.id, input: { x: 0, y: 0, x2: 0, y2: 0, ms: 0, ...input } }).catch(() => {});
+  }
+
+  function canvasPoint(e) {
+    const r = $("mirrorCanvas").getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  }
+
+  function flushText() {
+    if (mir.textBuf) { sendInput({ kind: "text", text: mir.textBuf }); mir.textBuf = ""; }
+  }
+
+  function setupMirrorInput() {
+    const c = $("mirrorCanvas");
+    c.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; c.setPointerCapture(e.pointerId); mir.down = { ...canvasPoint(e), t: performance.now() }; });
+    c.addEventListener("pointerup", (e) => {
+      if (!mir.down || e.button !== 0) return;
+      const p = canvasPoint(e), d = mir.down; mir.down = null;
+      const ms = Math.round(performance.now() - d.t);
+      const moved = Math.hypot((p.x - d.x) * c.clientWidth, (p.y - d.y) * c.clientHeight) > 8;
+      if (!moved) sendInput({ kind: ms > 500 ? "long" : "tap", x: d.x, y: d.y });
+      else sendInput({ kind: "swipe", x: d.x, y: d.y, x2: p.x, y2: p.y, ms: Math.min(1500, Math.max(80, ms)) });
+    });
+    c.addEventListener("contextmenu", (e) => { e.preventDefault(); sendInput({ kind: "key", key: "back" }); });
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const p = canvasPoint(e);
+      const dy = Math.max(-0.4, Math.min(0.4, -e.deltaY / 1000));
+      sendInput({ kind: "swipe", x: p.x, y: p.y, x2: p.x, y2: Math.min(0.98, Math.max(0.02, p.y + dy)), ms: 150 });
+    }, { passive: false });
+    document.addEventListener("keydown", (e) => {
+      if ($("mirror").hidden || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.target && e.target.tagName === "SELECT") return;
+      const special = { Backspace: "backspace", Enter: "enter", Escape: "back" }[e.key];
+      if (special) { flushText(); sendInput({ kind: "key", key: special }); e.preventDefault(); return; }
+      if (e.key.length === 1) {
+        mir.textBuf += e.key;
+        clearTimeout(mir.textTimer);
+        mir.textTimer = setTimeout(flushText, 120);
+        e.preventDefault();
+      }
+    });
+    $("mirrorBack").onclick = () => sendInput({ kind: "key", key: "back" });
+    $("mirrorHome").onclick = () => sendInput({ kind: "key", key: "home" });
+    $("mirrorRecents").onclick = () => sendInput({ kind: "key", key: "recents" });
+    $("mirrorNotif").onclick = () => sendInput({ kind: "key", key: "notifications" });
+    $("mirrorClose").onclick = closeMirror;
+    $("mirrorQuality").onchange = () => { if (mir.device) { invoke("mirror_stop", { deviceId: mir.device.id }).catch(() => {}); setTimeout(startMirror, 400); } };
+  }
+
   function onCall(ev) {
     if (ev.call.state === "ringing") {
       call = { deviceId: ev.deviceId, ...ev.call };
       $("callWho").textContent = ev.call.name || ev.call.number || t("unknownCaller");
       $("callNum").textContent = ev.call.name ? ev.call.number : "";
+      renderQuickReplies();
       $("callModal").hidden = false;
     } else if (call && call.deviceId === ev.deviceId) {
       call = null;
       $("callModal").hidden = true;
     }
+  }
+
+  const QUICK_REPLIES = ["qr1", "qr2", "qr3"];
+  function renderQuickReplies() {
+    const box = $("callReplies");
+    box.innerHTML = "";
+    if (!call || !call.number) { box.hidden = true; return; }
+    box.hidden = false;
+    const rejectWith = async (text) => {
+      if (!text.trim() || !call) return;
+      const c = call;
+      await invoke("reject_call", { deviceId: c.deviceId }).catch(() => false);
+      await sendSms(c.deviceId, c.number, text);
+      $("callModal").hidden = true;
+    };
+    box.append(el("div", { class: "muted small" }, t("rejectWithSms")));
+    for (const k of QUICK_REPLIES) box.append(el("button", { class: "btn small ghost qreply", onclick: () => rejectWith(t(k)) }, t(k)));
+    const input = el("input", { class: "reply-input", dir: "auto", placeholder: t("customReply") });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") rejectWith(input.value); });
+    box.append(el("div", { class: "reply-box" }, input, el("button", { class: "btn small primary", onclick: () => rejectWith(input.value) }, t("send"))));
   }
 
   function renderSources() {
@@ -532,6 +705,7 @@
       case "sms_sent": toast(ev.ok ? t("smsSent") : t("smsFailed")); break;
       case "media": media[ev.deviceId] = ev.media; renderMedia(); break;
       case "call": onCall(ev); break;
+      case "mirror_state": onMirrorState(ev); break;
       case "file_progress":
       case "file_done": onFileEvent(ev); break;
     }
@@ -541,6 +715,7 @@
 
   $("btnPair").onclick = openPair;
   $("btnSendFile").onclick = pickFiles;
+  setupMirrorInput();
   $("btnCallReject").onclick = async () => {
     if (call) await invoke("reject_call", { deviceId: call.deviceId }).catch(() => false);
     $("callModal").hidden = true;

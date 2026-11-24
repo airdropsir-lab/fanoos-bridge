@@ -126,10 +126,32 @@
         <div class="muted" data-t="incomingCall"></div>
         <div class="call-who" id="callWho" dir="auto"></div>
         <div class="muted" id="callNum" dir="ltr"></div>
+        <div id="callReplies" class="call-replies" hidden></div>
         <div class="row end">
           <button class="btn ghost" id="btnCallClose" data-t="close"></button>
           <button class="btn danger" id="btnCallReject" data-t="rejectCall"></button>
         </div>
+      </div>
+    </div>
+
+    <div class="mirror" id="mirror" hidden>
+      <div class="mirror-bar">
+        <span class="mirror-name" id="mirrorName"></span>
+        <select id="mirrorQuality">
+          <option value="720" data-t="quality720"></option>
+          <option value="1080" data-t="quality1080"></option>
+        </select>
+        <span class="grow"></span>
+        <button class="btn small ghost" id="mirrorNotif" title="Notifications">☰</button>
+        <button class="btn small ghost" id="mirrorBack" title="Back">◀</button>
+        <button class="btn small ghost" id="mirrorHome" title="Home">●</button>
+        <button class="btn small ghost" id="mirrorRecents" title="Recents">■</button>
+        <button class="btn small" id="mirrorClose" data-t="close"></button>
+      </div>
+      <div class="mirror-hint" id="mirrorHint" data-t="mirrorNoControl" hidden></div>
+      <div class="mirror-stage">
+        <canvas id="mirrorCanvas" width="360" height="780"></canvas>
+        <div class="mirror-status" id="mirrorStatus"></div>
       </div>
     </div>
 

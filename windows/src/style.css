@@ -154,7 +154,7 @@ body.dropping .drop-hint {
 }
 
 /* v0.5: find phone, media, calls */
-.dev-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.dev-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .media h2 { margin: 0 0 8px; }
 .media-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media-btns { display: flex; gap: 8px; justify-content: center; margin-top: 10px; direction: ltr; }
@@ -163,3 +163,19 @@ body.dropping .drop-hint {
 .call-icon { font-size: 42px; }
 .call-who { font-size: 22px; font-weight: 700; margin: 8px 0 4px; }
 .btn.danger { background: #c0504d; color: #fff; border-color: #c0504d; }
+
+/* v0.6: screen sharing, decline with SMS */
+.mirror { position: fixed; inset: 0; background: #05080f; z-index: 25; display: flex; flex-direction: column; }
+.mirror[hidden] { display: none; }
+.mirror-bar { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--card); }
+.mirror-bar .grow { flex: 1; }
+.mirror-name { font-weight: 700; }
+.mirror-hint { background: #2a2414; color: var(--amber2); padding: 8px 14px; font-size: 13px; }
+.mirror-hint[hidden] { display: none; }
+.mirror-stage { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; padding: 12px; }
+#mirrorCanvas { max-width: 100%; max-height: calc(100vh - 120px); border-radius: 18px; background: #000; cursor: pointer; touch-action: none; box-shadow: 0 0 0 1px var(--line); }
+.mirror-status { position: absolute; inset: auto 0 40% 0; text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; }
+.mirror-status[hidden] { display: none; }
+.call-replies { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; text-align: start; }
+.call-replies[hidden] { display: none; }
+.call-replies .qreply { text-align: start; white-space: normal; }
