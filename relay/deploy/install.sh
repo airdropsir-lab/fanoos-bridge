@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fanoos Bridge relay installer.
 #
-#   Behind Cloudflare (e.g. the Netherlands server):  sudo bash install.sh --cloudflare
-#   Direct, no CDN (e.g. a server in Iran):            sudo bash install.sh --port 443
+#   Behind Cloudflare (e.g. the Netherlands server):  bash install.sh --cloudflare
+#   Direct, no CDN (e.g. a server in Iran):            bash install.sh --port 443
 #
 # Put this script next to the `fanoos-relay` binary and run it as root.
 set -euo pipefail
@@ -19,7 +19,7 @@ done
 
 cd "$(dirname "$0")"
 [ -f fanoos-relay ] || { echo "fanoos-relay binary not found next to install.sh"; exit 1; }
-[ "$(id -u)" = 0 ] || { echo "run as root (sudo)"; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 
 install -m 755 fanoos-relay /usr/local/bin/fanoos-relay
 id fanoos-relay >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin fanoos-relay
@@ -63,7 +63,7 @@ fi
 
 sleep 1
 if systemctl is-active --quiet fanoos-relay; then
-  FP=$(sudo -u fanoos-relay /usr/local/bin/fanoos-relay --fingerprint --data /var/lib/fanoos-relay)
+  FP=$(runuser -u fanoos-relay -- /usr/local/bin/fanoos-relay --fingerprint --data /var/lib/fanoos-relay)
   IP=$(curl -s4 --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')
   echo
   echo "=============================================="
