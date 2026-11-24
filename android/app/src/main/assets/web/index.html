@@ -29,6 +29,7 @@
   .note { background: #2a2414; color: #ffd68c; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-top: 12px; }
   input[type=text] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 22px; letter-spacing: 6px; width: 200px; text-align: center; direction: ltr; }
   .center { text-align: center; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; } .head h2 { margin: 0; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -45,7 +46,7 @@
 
   <div id="main" hidden>
     <div class="card">
-      <h2 id="fromPhone"></h2>
+      <div class="head"><h2 id="fromPhone"></h2><a class="btn" id="zipAll" href="/zip" hidden></a></div>
       <div id="files"></div>
     </div>
     <div class="card">
@@ -64,7 +65,7 @@
   const T = fa ? {
     sub: "انتقال فایل با گوشی، بدون نصب برنامه", pin: "رمز ۶ رقمی نمایش داده‌شده روی گوشی را وارد کنید:", go: "ورود",
     wrong: "رمز اشتباه است", from: "فایل‌های گوشی", none: "هنوز فایلی از گوشی به اشتراک گذاشته نشده است.",
-    to: "ارسال فایل به گوشی", drop: "فایل‌ها را اینجا رها کنید یا برای انتخاب کلیک کنید", dl: "دانلود",
+    to: "ارسال فایل به گوشی", drop: "فایل‌ها را اینجا رها کنید یا برای انتخاب کلیک کنید", dl: "دانلود", all: "دانلود همه (ZIP)",
     done: "ذخیره شد", fail: "انجام نشد", type: "این نوع فایل فقط در نسخه Pro", size: "بیشتر از ۵۰ مگابایت؛ فقط در نسخه Pro",
     limits: "نسخه رایگان: عکس و سند، هر فایل حداکثر ۵۰ مگابایت. برای همه نوع فایل و بدون محدودیت حجم، نسخه Pro را در برنامه گوشی فعال کنید.",
     foot: "محصولی از فانوس لبز · اتصال فقط در شبکه محلی شما برقرار است",
@@ -72,7 +73,7 @@
   } : {
     sub: "Transfer files with your phone — nothing to install", pin: "Enter the 6-digit PIN shown on the phone:", go: "Open",
     wrong: "Wrong PIN", from: "Files on the phone", none: "No files shared from the phone yet.",
-    to: "Send files to the phone", drop: "Drop files here or click to choose", dl: "Download",
+    to: "Send files to the phone", drop: "Drop files here or click to choose", dl: "Download", all: "Download all (ZIP)",
     done: "Saved", fail: "Failed", type: "This file type needs Pro", size: "Over 50 MB — needs Pro",
     limits: "Free plan: photos and documents up to 50 MB each. Turn on Pro in the phone app for any file type and size.",
     foot: "A Fanoos Labs product · stays on your local network",
@@ -100,6 +101,7 @@
     $("pinCard").hidden = true; $("main").hidden = false;
     $("sub").textContent = T.phone + " " + info.phone;
     $("limits").hidden = info.pro; $("limits").textContent = T.limits;
+    $("zipAll").textContent = T.all; $("zipAll").hidden = (info.zip || 0) < 2;
     const box = $("files"); box.innerHTML = "";
     if (!info.files.length) box.append(el("div", { className: "muted", textContent: T.none }));
     for (const f of info.files) {
