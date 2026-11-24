@@ -84,4 +84,18 @@
     <string name="mirror_channel">درخواست نمایش صفحه</string>
     <string name="mirror_request_title">%1$s می‌خواهد صفحه گوشی را نمایش دهد</string>
     <string name="mirror_request_text">برای اجازه نمایش صفحه بزنید</string>
+    <string name="opt_photos">ارسال خودکار عکس‌های جدید به کامپیوتر</string>
+    <string name="web_open">اشتراک با مرورگر (بدون نصب روی کامپیوتر)</string>
+    <string name="web_title">اشتراک با مرورگر</string>
+    <string name="web_how">روی هر کامپیوتری که به همین وای‌فای وصل است، این آدرس را در مرورگر باز کنید و رمز را وارد کنید (یا کد را اسکن کنید):</string>
+    <string name="web_pin">رمز: %1$s</string>
+    <string name="web_received">فایل‌های دریافتی از مرورگر: %1$d</string>
+    <string name="web_no_wifi">برای اشتراک با مرورگر، گوشی را به وای‌فای وصل کنید (یا هات‌اسپات گوشی را روشن کنید).</string>
+    <string name="web_shared">فایل‌هایی که به اشتراک می‌گذارید</string>
+    <string name="web_shared_empty">فایل اضافه کنید تا از مرورگر قابل دانلود باشد</string>
+    <string name="web_add">افزودن فایل</string>
+    <string name="web_stop">توقف اشتراک</string>
+    <string name="web_pro_only">نسخه Pro</string>
+    <string name="web_limits_free">نسخه رایگان: عکس و سند، هر فایل حداکثر ۵۰ مگابایت. نسخه Pro محدودیتی ندارد.</string>
+    <string name="web_limits_pro">نسخه Pro: همه نوع فایل، بدون محدودیت حجم.</string>
 </resources>
