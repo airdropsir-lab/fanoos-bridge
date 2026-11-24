@@ -9,6 +9,7 @@
     <string name="status_pairing">Pairing…</string>
     <string name="status_connecting">Connecting…</string>
     <string name="status_connected">Connected to %1$s</string>
+    <string name="status_connected_remote">Connected to %1$s (remote)</string>
     <string name="status_waiting">Waiting for %1$s</string>
     <string name="hint_unpaired">Open the app on your PC, click “Add phone”, then scan the code it shows. Both devices must be on the same Wi-Fi.</string>
 

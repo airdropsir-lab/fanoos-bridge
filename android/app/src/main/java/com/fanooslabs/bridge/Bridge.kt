@@ -53,6 +53,10 @@ object Bridge {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** True while the session runs through a relay server (phone and PC on different networks). */
+    private val _viaRelay = MutableStateFlow(false)
+    val viaRelay: StateFlow<Boolean> = _viaRelay
+
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
@@ -152,6 +156,17 @@ object Bridge {
                     outcome = tryHosts(listOf(found.first), found.second, fp, pair)
                 }
             }
+            // Not on the same network: go through a relay server (end-to-end encrypted).
+            if (outcome == Outcome.UNREACHABLE && pair == null && Prefs.isPaired && Prefs.pcId.isNotEmpty()) {
+                val tunnel = Relay.open(Relay.room(Prefs.pcId, Prefs.secret ?: ""))
+                if (tunnel != null) {
+                    try {
+                        outcome = openSession("127.0.0.1", tunnel.port, fp, null, viaRelay = true)
+                    } finally {
+                        tunnel.close()
+                    }
+                }
+            }
 
             when (outcome) {
                 Outcome.SESSION_ENDED -> backoff = 2000L
@@ -177,7 +192,13 @@ object Bridge {
         return Outcome.UNREACHABLE
     }
 
-    private suspend fun openSession(host: String, port: Int, fp: String, pair: PairingUri?): Outcome {
+    private suspend fun openSession(
+        host: String,
+        port: Int,
+        fp: String,
+        pair: PairingUri?,
+        viaRelay: Boolean = false,
+    ): Outcome {
         val opened = CompletableDeferred<Boolean>()
         val ended = CompletableDeferred<Outcome>()
         var welcomed = false
@@ -214,12 +235,15 @@ object Bridge {
                         Prefs.hosts = listOf(host) + p.hosts
                         pendingPair = null
                         welcomed = true
+                        _viaRelay.value = false
                         markConnected(webSocket)
                     }
                     "welcome" -> {
                         Prefs.pcName = m.optString("pcName", Prefs.pcName)
-                        Prefs.rememberHost(host)
+                        Prefs.pcId = m.optString("pcId", Prefs.pcId)
+                        if (!viaRelay) Prefs.rememberHost(host)
                         welcomed = true
+                        _viaRelay.value = viaRelay
                         markConnected(webSocket)
                     }
                     "error" -> {
@@ -272,6 +296,7 @@ object Bridge {
             val heartbeat = scope.launch {
                 delay(10_000)
                 if (!welcomed) ws.cancel()
+                var tick = 0
                 while (isActive) {
                     delay(30_000)
                     if (System.currentTimeMillis() - lastSeen > 75_000) {
@@ -279,6 +304,11 @@ object Bridge {
                         break
                     }
                     ws.send("""{"type":"ping"}""")
+                    // On a relay, switch back to the faster direct link once the PC is reachable.
+                    if (viaRelay && ++tick % 2 == 0 && lanReachable()) {
+                        ws.close(1000, "lan available")
+                        break
+                    }
                 }
             }
             val r = ended.await()
@@ -287,6 +317,13 @@ object Bridge {
         } finally {
             if (!ended.isCompleted) ws.cancel()
         }
+    }
+
+    private fun lanReachable(): Boolean = Prefs.hosts.take(3).any { h ->
+        runCatching {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(h, Prefs.port), 800) }
+            true
+        }.getOrDefault(false)
     }
 
     private fun markConnected(ws: WebSocket) {
@@ -357,7 +394,7 @@ object Bridge {
     }
 
     /** Accepts only the PC certificate whose SHA-256 matches the one from the QR code. */
-    private class PinnedTrustManager(private val fp: String) : X509TrustManager {
+    internal class PinnedTrustManager(private val fp: String) : X509TrustManager {
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
             throw CertificateException("client certificates are not used")
 

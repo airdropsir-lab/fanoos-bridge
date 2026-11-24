@@ -9,6 +9,7 @@
     <string name="status_pairing">در حال جفت‌شدن…</string>
     <string name="status_connecting">در حال اتصال…</string>
     <string name="status_connected">متصل به %1$s</string>
+    <string name="status_connected_remote">متصل به %1$s (از راه دور)</string>
     <string name="status_waiting">در انتظار %1$s</string>
     <string name="hint_unpaired">برنامه را روی کامپیوتر باز کنید، روی «افزودن گوشی» بزنید و کدی را که نشان می‌دهد اسکن کنید. هر دو دستگاه باید به یک وای‌فای وصل باشند.</string>
 
