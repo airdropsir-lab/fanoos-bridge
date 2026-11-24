@@ -179,3 +179,8 @@ body.dropping .drop-hint {
 .call-replies { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; text-align: start; }
 .call-replies[hidden] { display: none; }
 .call-replies .qreply { text-align: start; white-space: normal; }
+
+/* v0.7: several phones */
+.dev-tag { margin-inline-start: 6px; padding: 0 6px; border-radius: 6px; background: var(--card2); color: var(--muted); font-size: 11px; }
+.sheet.pick-phone { width: min(360px, 92vw); }
+.pick-list { display: flex; flex-direction: column; gap: 8px; }

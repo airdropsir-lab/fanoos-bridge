@@ -134,12 +134,21 @@
       </div>
     </div>
 
+    <div class="modal" id="pickPhoneModal" hidden>
+      <div class="sheet pick-phone">
+        <h3 data-t="pickPhone"></h3>
+        <div id="pickPhoneList" class="pick-list"></div>
+        <div class="row end"><button class="btn ghost" id="btnPickPhoneCancel" data-t="cancel"></button></div>
+      </div>
+    </div>
+
     <div class="mirror" id="mirror" hidden>
       <div class="mirror-bar">
         <span class="mirror-name" id="mirrorName"></span>
         <select id="mirrorQuality">
-          <option value="720" data-t="quality720"></option>
-          <option value="1080" data-t="quality1080"></option>
+          <option value="fast" data-t="qualityFast"></option>
+          <option value="balanced" data-t="qualityBalanced" selected></option>
+          <option value="high" data-t="qualityHigh"></option>
         </select>
         <span class="grow"></span>
         <button class="btn small ghost" id="mirrorNotif" title="Notifications">☰</button>

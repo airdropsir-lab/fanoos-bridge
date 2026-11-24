@@ -181,11 +181,11 @@
     setMirrorStatus(t("mirrorWaiting"));
     const ch = new tauri.core.Channel();
     ch.onmessage = (msg) => onVideo(msg instanceof ArrayBuffer ? msg : new Uint8Array(msg).buffer);
-    const big = $("mirrorQuality").value === "1080";
+    const q = { fast: [960, 1_500_000], balanced: [1280, 3_000_000], high: [1920, 8_000_000] }[$("mirrorQuality").value] || [1280, 3_000_000];
     const ok = await invoke("mirror_start", {
       deviceId: mir.device.id,
-      maxSize: big ? 1920 : 1280,
-      bitrate: (mir.device.remote ? 0.5 : 1) * (big ? 8_000_000 : 4_000_000),
+      maxSize: q[0],
+      bitrate: Math.round((mir.device.remote ? 0.5 : 1) * q[1]),
       channel: ch,
     }).catch(() => false);
     if (!ok) { setMirrorStatus(t("syncNoPhone")); }
@@ -244,10 +244,14 @@
         },
         error: (e) => { console.error(e); mir.configured = false; },
       });
-      mir.decoder.configure({ codec, optimizeForLatency: true });
+      mir.decoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "prefer-hardware" });
       mir.configured = true;
+      mir.waitKey = false;
     }
-    if (!key && mir.decoder.decodeQueueSize > 8) return; // fall behind: skip until next key frame
+    // Falling behind: drop frames until the next key frame so the picture stays live.
+    if (key) mir.waitKey = false;
+    else if (mir.waitKey) return;
+    if (!key && mir.decoder.decodeQueueSize > 3) { mir.waitKey = true; return; }
     try { mir.decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: ts, data })); }
     catch (e) { console.error(e); mir.configured = false; }
   }
@@ -411,6 +415,13 @@
     }
   }
 
+  // Phone name next to notifications when more than one phone is paired.
+  function deviceTag(id) {
+    if (!ov || ov.devices.length < 2) return null;
+    const d = ov.devices.find((x) => x.id === id);
+    return d ? el("span", { class: "dev-tag" }, d.name) : null;
+  }
+
   function connectedDevice() { return ov && ov.devices.find((d) => d.connected); }
 
   async function sendSms(deviceId, to, text) {
@@ -499,7 +510,7 @@
       }
       list.append(el("div", { class: "note" + (n.id === freshId ? " fresh" : "") }, iconFor(n.pkg),
         el("div", { class: "body" },
-          el("div", { class: "head" }, el("span", {}, n.appName || n.pkg), el("span", {}, clock(n.time))),
+          el("div", { class: "head" }, el("span", {}, n.appName || n.pkg, deviceTag(n.deviceId)), el("span", {}, clock(n.time))),
           n.title ? el("div", { class: "title", dir: "auto" }, hl(n.title)) : null,
           n.text ? el("div", { class: "text", dir: "auto" }, hl(n.text)) : null,
           tools, box)));
@@ -556,10 +567,26 @@
 
   const fmtSize = (b) => b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
+  // With more than one phone connected, ask which one gets the files.
+  function chooseDevice() {
+    const list = ov ? ov.devices.filter((d) => d.connected) : [];
+    if (list.length <= 1) return Promise.resolve(list.length ? list[0].id : null);
+    return new Promise((resolve) => {
+      const box = $("pickPhoneList");
+      box.innerHTML = "";
+      const done = (id) => { $("pickPhoneModal").hidden = true; resolve(id); };
+      for (const d of list) box.append(el("button", { class: "btn", onclick: () => done(d.id) }, "📱 " + d.name));
+      $("btnPickPhoneCancel").onclick = () => done(null);
+      $("pickPhoneModal").hidden = false;
+    });
+  }
+
   async function sendFiles(paths) {
     if (!paths || !paths.length) return;
+    const deviceId = await chooseDevice();
+    if (!deviceId) { if (!connectedDevice()) toast(t("syncNoPhone")); return; }
     try {
-      const n = await invoke("send_files", { deviceId: null, paths });
+      const n = await invoke("send_files", { deviceId, paths });
       toast(n ? t("filesSending", { n: num(n) }) : t("fileFailed"));
     } catch (e) {
       toast(String(e).includes("no_phone") ? t("syncNoPhone") : t("fileFailed"));
