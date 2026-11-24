@@ -50,4 +50,6 @@
     <string name="clip_from_pc">متن از کامپیوتر رسید؛ برای کپی بزنید</string>
     <string name="copy">کپی</string>
     <string name="copied_from_pc">کپی شد</string>
+    <string name="err_relay_nopeer">از راه دور: کامپیوتر آنلاین نیست. برنامه کامپیوتر باید باز باشد و کامپیوتر به اینترنت وصل باشد.</string>
+    <string name="err_relay_failed">از راه دور: اتصال به سرور واسط برقرار نشد (%1$s).</string>
 </resources>

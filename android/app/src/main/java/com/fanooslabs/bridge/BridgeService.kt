@@ -11,8 +11,6 @@ import android.content.pm.ServiceInfo
 import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -116,13 +114,18 @@ class BridgeService : Service() {
             .onSuccess { smsObserver = obs }
     }
 
+    /** Reconnects as soon as the phone's default network changes (Wi-Fi <-> mobile data). */
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = Bridge.kick()
+            private var current: Network? = null
+            override fun onAvailable(network: Network) {
+                val previous = current
+                current = network
+                if (previous != null && previous != network) Bridge.onNetworkChanged() else Bridge.kick()
+            }
         }
-        val req = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
-        runCatching { cm.registerNetworkCallback(req, cb) }.onSuccess { netCallback = cb }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { netCallback = cb }
     }
 
     private fun startInForeground(n: Notification) {

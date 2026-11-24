@@ -145,7 +145,12 @@ class MainActivity : AppCompatActivity() {
             "invalid_token" -> getString(R.string.err_token)
             "unauthorized" -> getString(R.string.err_unauthorized)
             "unreachable" -> getString(R.string.err_unreachable)
-            else -> null
+            "relay_nopeer" -> getString(R.string.err_relay_nopeer)
+            else -> if (err != null && err.startsWith("relay_failed:")) {
+                getString(R.string.err_relay_failed, err.removePrefix("relay_failed:"))
+            } else {
+                null
+            }
         }
         b.statusDetail.text = errText ?: if (s == Bridge.State.UNPAIRED) getString(R.string.hint_unpaired) else ""
         b.statusDetail.visibility = if (b.statusDetail.text.isNullOrEmpty()) View.GONE else View.VISIBLE

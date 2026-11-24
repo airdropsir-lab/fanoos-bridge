@@ -50,4 +50,6 @@
     <string name="clip_from_pc">Text from PC — tap to copy</string>
     <string name="copy">Copy</string>
     <string name="copied_from_pc">Copied</string>
+    <string name="err_relay_nopeer">Remote: the PC is not online. Make sure the PC app is open and the PC has internet.</string>
+    <string name="err_relay_failed">Remote: could not reach the relay server (%1$s).</string>
 </resources>
