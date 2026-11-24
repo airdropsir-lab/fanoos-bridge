@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= 33) askPostNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         b.btnSms.setOnClickListener {
-            askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS))
+            askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS))
         }
         b.btnAppInfo.setOnClickListener {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity() {
         b.btnPostNotif.visibility = if (postOk) View.GONE else View.VISIBLE
         b.okPostNotif.visibility = if (postOk) View.VISIBLE else View.GONE
 
-        val smsOk = SmsSync.hasPermission(this)
+        val smsOk = SmsSync.hasPermission(this) && SmsSender.hasPermission(this)
         b.btnSms.visibility = if (smsOk) View.GONE else View.VISIBLE
         b.okSms.visibility = if (smsOk) View.VISIBLE else View.GONE
     }

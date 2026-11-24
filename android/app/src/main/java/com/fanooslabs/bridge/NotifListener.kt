@@ -1,6 +1,9 @@
 package com.fanooslabs.bridge
 
 import android.app.Notification
+import android.app.RemoteInput
+import android.content.Intent
+import android.os.Bundle
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.service.notification.NotificationListenerService
@@ -9,11 +12,15 @@ import android.util.Base64
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /** Forwards phone notifications to the PC. Needs "Notification access" from the user. */
 class NotifListener : NotificationListenerService() {
     private val appNames = HashMap<String, String>()
     private val icons = HashMap<String, String?>()
+
+    /** Direct-reply actions of notifications still on the phone, by notification key. */
+    private val replyActions = ConcurrentHashMap<String, Notification.Action>()
 
     override fun onListenerConnected() {
         instance = this
@@ -58,10 +65,30 @@ class NotifListener : NotificationListenerService() {
             .put("subText", sub.take(200))
             .put("time", sbn.postTime)
         icon(sbn.packageName)?.let { json.put("icon", it) }
+        val reply = replyAction(n)
+        if (reply != null) replyActions[sbn.key] = reply else replyActions.remove(sbn.key)
+        json.put("canReply", reply != null)
         Bridge.send(json, queueIfOffline = queue)
     }
 
+    private fun replyAction(n: Notification): Notification.Action? {
+        fun ok(a: Notification.Action) = a.remoteInputs?.any { it.allowFreeFormInput } == true
+        return n.actions?.firstOrNull { ok(it) }
+            ?: Notification.WearableExtender(n).actions.firstOrNull { ok(it) }
+    }
+
+    /** Answers a notification from the PC through the app's own reply action. */
+    fun reply(key: String, text: String): Boolean {
+        val action = replyActions[key] ?: return false
+        val inputs = action.remoteInputs ?: return false
+        val results = Bundle().apply { inputs.forEach { putCharSequence(it.resultKey, text) } }
+        val intent = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        RemoteInput.addResultsToIntent(inputs, intent, results)
+        return runCatching { action.actionIntent.send(this, 0, intent) }.isSuccess
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        replyActions.remove(sbn.key)
         if (!Prefs.isPaired || sbn.packageName == packageName) return
         Bridge.send(JSONObject().put("type", "notification_removed").put("key", sbn.key))
     }

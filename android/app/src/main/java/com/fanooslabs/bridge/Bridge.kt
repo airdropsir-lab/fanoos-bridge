@@ -264,6 +264,17 @@ object Bridge {
                         scope.launch { SmsSync.sendRecent(app, limit) }
                     }
                     "ping" -> webSocket.send("""{"type":"pong"}""")
+                    "reply" -> {
+                        val key = m.optString("key")
+                        val ok = NotifListener.instance?.reply(key, m.optString("text")) ?: false
+                        webSocket.send(JSONObject().put("type", "reply_result").put("key", key).put("ok", ok).toString())
+                    }
+                    "send_sms" -> scope.launch { SmsSender.send(app, m.optString("id"), m.optString("to"), m.optString("text")) }
+                    "file_offer" -> FileTransfer.onOffer(app, m)
+                    "file_chunk" -> FileTransfer.onChunk(app, m)
+                    "file_ack" -> FileTransfer.onAck(m.optString("id"), m.optLong("seq"))
+                    "file_done" -> FileTransfer.onDone(app, m.optString("id"))
+                    "file_cancel" -> FileTransfer.onCancel(app, m.optString("id"))
                 }
             }
 
@@ -280,6 +291,7 @@ object Bridge {
 
             private fun finish(webSocket: WebSocket) {
                 if (live === webSocket) live = null
+                if (welcomed) FileTransfer.onDisconnected(app)
                 ended.complete(
                     when {
                         welcomed -> Outcome.SESSION_ENDED
