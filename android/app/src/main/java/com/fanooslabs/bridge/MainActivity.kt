@@ -43,6 +43,10 @@ class MainActivity : AppCompatActivity() {
         }
     private val askCalls =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refreshChecks() }
+    private val askPhotos =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) enablePhotoSync() else b.swPhotos.isChecked = false
+        }
     private val askPostNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshChecks() }
 
@@ -88,6 +92,14 @@ class MainActivity : AppCompatActivity() {
 
         b.swForward.isChecked = Prefs.forwardNotifications
         b.swForward.setOnCheckedChangeListener { _, on -> Prefs.forwardNotifications = on }
+        b.swPhotos.isChecked = Prefs.photoSync
+        b.swPhotos.setOnCheckedChangeListener { _, on ->
+            when {
+                !on -> Prefs.photoSync = false
+                PhotoSync.hasPermission(this) -> enablePhotoSync()
+                else -> askPhotos.launch(PhotoSync.permission)
+            }
+        }
         b.swClipboard.isChecked = Prefs.clipboardSync
         b.swClipboard.setOnCheckedChangeListener { _, on -> Prefs.clipboardSync = on }
 
@@ -122,6 +134,13 @@ class MainActivity : AppCompatActivity() {
             BridgeService.start(this)
             Bridge.kick()
         }
+    }
+
+    private fun enablePhotoSync() {
+        if (!Prefs.photoSync) PhotoSync.markAllSeen(this)
+        Prefs.photoSync = true
+        b.swPhotos.isChecked = true
+        BridgeService.start(this)
     }
 
     private fun onScanned(text: String) {

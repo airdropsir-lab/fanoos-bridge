@@ -50,6 +50,7 @@ class FilesActivity : AppCompatActivity() {
             runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
         }
         b.btnClear.setOnClickListener { TransferLog.clear(this) }
+        b.btnWeb.setOnClickListener { startActivity(Intent(this, WebShareActivity::class.java)) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 TransferLog.entries.collect { render(it) }

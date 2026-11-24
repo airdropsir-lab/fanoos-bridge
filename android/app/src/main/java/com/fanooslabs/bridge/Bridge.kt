@@ -393,6 +393,7 @@ object Bridge {
             delay(500)
             NotifListener.instance?.sendActive()
             main.post { MediaWatch.sendCurrent(force = true) }
+            PhotoSync.syncNew(app)
             SmsSync.sendNew(app)
         }
     }

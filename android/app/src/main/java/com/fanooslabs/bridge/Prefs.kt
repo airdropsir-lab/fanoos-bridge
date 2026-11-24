@@ -53,6 +53,19 @@ object Prefs {
         set(v) = sp.edit().putBoolean("clipSync", v).apply()
 
     /** Date of the newest SMS already sent to the PC. */
+    var photoSync: Boolean
+        get() = sp.getBoolean("photoSync", false)
+        set(v) = sp.edit().putBoolean("photoSync", v).apply()
+
+    /** MediaStore id of the newest photo already sent to the PC. */
+    var lastPhotoId: Long
+        get() = sp.getLong("lastPhotoId", 0L)
+        set(v) = sp.edit().putLong("lastPhotoId", v).apply()
+
+    var proUnlocked: Boolean
+        get() = sp.getBoolean("pro", false)
+        set(v) = sp.edit().putBoolean("pro", v).apply()
+
     var lastSmsDate: Long
         get() = sp.getLong("lastSmsDate", 0L)
         set(v) = sp.edit().putLong("lastSmsDate", v).apply()

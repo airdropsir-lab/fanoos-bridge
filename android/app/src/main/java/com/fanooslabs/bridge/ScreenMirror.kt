@@ -148,18 +148,30 @@ object ScreenMirror {
         // Encoders want sizes that are multiples of 16.
         val w = ((sw * scale) / 16).roundToInt().coerceAtLeast(1) * 16
         val h = ((sh * scale) / 16).roundToInt().coerceAtLeast(1) * 16
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+        fun format(lowLatency: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, 30)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
-        }
-        val c = runCatching {
-            MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
-                configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
+            if (lowLatency) {
+                // Baseline profile has no B-frames, so the PC can show every frame the
+                // moment it arrives instead of buffering several for reordering.
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                    setFloat("max-fps-to-encoder", 60f)
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
             }
-        }.getOrElse {
+        }
+        fun encoder(f: MediaFormat) = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+            configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
+        // Some encoders reject the low-latency keys: fall back to plain settings.
+        val c = runCatching { encoder(format(true)) }.recoverCatching { encoder(format(false)) }.getOrElse {
             state("stopped")
             stop()
             return

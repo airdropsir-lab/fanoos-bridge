@@ -178,6 +178,42 @@ object FileTransfer {
         return Triple(null, f, f.outputStream().buffered(256 * 1024))
     }
 
+    /** Saves a stream (e.g. a browser upload) into Downloads/Fanoos Bridge. Returns the saved URI text. */
+    fun saveIncoming(ctx: Context, rawName: String, input: InputStream, length: Long): String? {
+        val name = safeName(rawName)
+        val mime = mimeOf(name)
+        val created = runCatching { create(ctx, name, mime) }.getOrNull() ?: return null
+        val (uri, file, out) = created
+        var copied = 0L
+        val ok = runCatching {
+            out.use { o ->
+                val buf = ByteArray(256 * 1024)
+                while (copied < length) {
+                    val n = input.read(buf, 0, minOf(buf.size.toLong(), length - copied).toInt())
+                    if (n < 0) break
+                    o.write(buf, 0, n)
+                    copied += n
+                }
+            }
+            copied == length
+        }.getOrDefault(false)
+        if (!ok) {
+            uri?.let { runCatching { ctx.contentResolver.delete(it, null, null) } }
+            file?.delete()
+            log(ctx, name, length, incoming = true, ok = false)
+            return null
+        }
+        if (uri != null && Build.VERSION.SDK_INT >= 29) {
+            runCatching {
+                ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            }
+        }
+        log(ctx, name, length, incoming = true, ok = true, uri = uri?.toString().orEmpty(), mime = mime)
+        return uri?.toString() ?: file?.absolutePath
+    }
+
+    fun mimeFor(name: String) = mimeOf(name)
+
     // ---------------------------------------------------------------- sending
 
     /** Opens the shared files right away (the share permission ends with the share screen). */
@@ -197,13 +233,13 @@ object FileTransfer {
         Outgoing(safeName(name), size, input)
     }.getOrNull()
 
-    suspend fun send(ctx: Context, file: Outgoing): Boolean {
+    suspend fun send(ctx: Context, file: Outgoing, folder: String = ""): Boolean {
         val id = UUID.randomUUID().toString()
         val notifId = notifIds.incrementAndGet()
         val ch = Channel<Long>(Channel.UNLIMITED)
         acks[id] = ch
         val ok = try {
-            stream(ctx, id, file, ch, notifId)
+            stream(ctx, id, file, ch, notifId, folder)
         } catch (e: Exception) {
             false
         } finally {
@@ -220,9 +256,17 @@ object FileTransfer {
         return ok
     }
 
-    private suspend fun stream(ctx: Context, id: String, f: Outgoing, acks: Channel<Long>, notifId: Int): Boolean {
+    private suspend fun stream(
+        ctx: Context,
+        id: String,
+        f: Outgoing,
+        acks: Channel<Long>,
+        notifId: Int,
+        folder: String,
+    ): Boolean {
         val offer = JSONObject().put("type", "file_offer").put("id", id).put("name", f.name)
             .put("size", f.size).put("mime", mimeOf(f.name))
+        if (folder.isNotEmpty()) offer.put("folder", folder)
         if (!send(offer)) return false
         notify(ctx, notifId, ctx.getString(R.string.file_sending, f.name), 0, ongoing = true)
         val buf = ByteArray(CHUNK)

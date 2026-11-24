@@ -38,6 +38,8 @@ class BridgeService : Service() {
     private var smsObserver: ContentObserver? = null
     private val handler = Handler(Looper.getMainLooper())
     private val smsChanged = Runnable { scope.launch(IO) { SmsSync.sendNew(this@BridgeService) } }
+    private var photoObserver: ContentObserver? = null
+    private val photosChanged = Runnable { scope.launch(IO) { PhotoSync.syncNew(this@BridgeService) } }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -81,6 +83,7 @@ class BridgeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureSmsObserver()
+        ensurePhotoObserver()
         Bridge.start()
         return START_STICKY
     }
@@ -91,6 +94,8 @@ class BridgeService : Service() {
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) }
         }
         smsObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
+        photoObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
+        handler.removeCallbacks(photosChanged)
         handler.removeCallbacks(smsChanged)
         scope.cancel()
         ScreenMirror.stop()
@@ -115,6 +120,20 @@ class BridgeService : Service() {
         }
         runCatching { contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, obs) }
             .onSuccess { smsObserver = obs }
+    }
+
+    /** Sends new photos to the PC when photo sync is on. */
+    private fun ensurePhotoObserver() {
+        if (photoObserver != null || !PhotoSync.hasPermission(this)) return
+        val obs = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(photosChanged)
+                handler.postDelayed(photosChanged, 3000)
+            }
+        }
+        runCatching {
+            contentResolver.registerContentObserver(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, obs)
+        }.onSuccess { photoObserver = obs }
     }
 
     /** Reconnects as soon as the phone's default network changes (Wi-Fi <-> mobile data). */
