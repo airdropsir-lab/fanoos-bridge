@@ -1,0 +1,33 @@
+name: relay
+
+on:
+  push:
+    branches: [main]
+    paths: ["relay/**", ".github/workflows/relay.yml"]
+  workflow_dispatch:
+
+jobs:
+  relay:
+    name: Relay server (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test
+        working-directory: relay
+      - run: cargo build --release --target x86_64-unknown-linux-musl
+        working-directory: relay
+      - name: Package
+        run: |
+          mkdir -p out
+          cp relay/target/x86_64-unknown-linux-musl/release/fanoos-relay out/
+          cp relay/deploy/install.sh out/
+          chmod +x out/fanoos-relay out/install.sh
+          tar -C out -czf fanoos-relay-linux-x64.tar.gz fanoos-relay install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fanoos-relay-linux-x64
+          path: fanoos-relay-linux-x64.tar.gz
