@@ -16,6 +16,7 @@
         </div>
       </div>
       <div class="actions">
+        <button class="btn" id="btnSendFile" data-t="sendFile"></button>
         <button class="btn primary" id="btnPair" data-t="pairPhone"></button>
         <button class="btn icon" id="btnSettings" aria-label="settings">⚙</button>
       </div>
@@ -26,6 +27,10 @@
         <section class="card">
           <h2 data-t="phones"></h2>
           <div id="devices"></div>
+        </section>
+        <section class="card" id="transfersCard" hidden>
+          <div class="row between"><h2 data-t="transfers"></h2><button class="btn small ghost" id="btnFilesFolder" data-t="openFolder"></button></div>
+          <div id="transfers"></div>
         </section>
         <section class="card sources">
           <h2 data-t="sources"></h2>
@@ -93,6 +98,19 @@
       </div>
     </div>
 
+    <div class="modal" id="smsModal" hidden>
+      <div class="sheet">
+        <h3 data-t="newSms"></h3>
+        <label class="field"><span data-t="smsTo"></span><input id="smsTo" type="tel" dir="ltr" /></label>
+        <label class="field"><span data-t="smsBody"></span><textarea id="smsText" rows="4" dir="auto"></textarea></label>
+        <div class="row end">
+          <button class="btn ghost" id="btnSmsCancel" data-t="cancel"></button>
+          <button class="btn primary" id="btnSmsSend" data-t="send"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="drop-hint" data-t="dropHint"></div>
     <div class="toast" id="toast" hidden></div>
 
     <script src="i18n.js"></script>

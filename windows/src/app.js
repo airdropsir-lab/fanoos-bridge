@@ -19,6 +19,9 @@
   let pairLeft = 0;
   const armed = {};            // two-step confirm buttons
   let liveTimer = null;
+  const replyable = new Set(); // "deviceId|key" of notifications that can be answered now
+  let replyOpen = null;        // note id with the reply box open
+  const transfers = {};        // id -> {name, done, size, incoming, ok, path, finished}
 
   const t = (key, vars = {}) => {
     let s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
@@ -124,7 +127,7 @@
       box.append(el("div", { class: "device" },
         el("div", { class: "row1" },
           el("span", { class: "dname" }, d.name),
-          el("span", { class: "pill" + (d.connected ? "" : " off") }, d.connected ? t("connected") : t("offline"))),
+          el("span", { class: "pill" + (d.connected ? "" : " off") }, d.connected ? (d.remote ? t("connectedRemote") : t("connected")) : t("offline"))),
         el("div", { class: "meta" }, meta),
         confirmBtn(`rm-${d.id}`, t("remove"), t("removeSure"), async () => { await invoke("remove_device", { id: d.id }); refresh(); })));
     }
@@ -184,9 +187,29 @@
         go({ type: "all" });
       }));
     }
+    if (view.type === "sms") {
+      box.append(el("button", { class: "btn small primary", onclick: openNewSms }, "✎ " + t("newSms")));
+    }
     if (view.type === "sms" || view.type === "thread") {
       box.append(el("button", { class: "btn small ghost", onclick: syncSms }, "⟳ " + t("syncSms")));
     }
+  }
+
+  function connectedDevice() { return ov && ov.devices.find((d) => d.connected); }
+
+  async function sendSms(deviceId, to, text) {
+    if (!to.trim() || !text.trim()) return false;
+    const id = await invoke("send_sms", { deviceId, to, text }).catch(() => null);
+    toast(id ? t("smsSending") : t("syncNoPhone"));
+    return !!id;
+  }
+
+  function openNewSms() {
+    const d = connectedDevice();
+    if (!d) { toast(t("syncNoPhone")); return; }
+    $("smsTo").value = ""; $("smsText").value = "";
+    $("smsModal").hidden = false;
+    $("smsTo").focus();
   }
 
   async function syncSms() {
@@ -242,12 +265,28 @@
       const tools = el("div", { class: "tools" });
       if (code) tools.append(el("button", { class: "btn small primary", onclick: () => copy(code) }, t("copyCode", { code })));
       if (n.text) tools.append(el("button", { class: "btn small ghost", onclick: () => copy(n.text) }, t("copy")));
+      const canReply = replyable.has(`${n.deviceId}|${n.key}`);
+      if (canReply) tools.append(el("button", { class: "btn small ghost", onclick: () => { replyOpen = replyOpen === n.id ? null : n.id; renderNotes(list); } }, "↩ " + t("reply")));
+      let box = null;
+      if (canReply && replyOpen === n.id) {
+        const input = el("input", { class: "reply-input", dir: "auto", placeholder: t("replyPlaceholder") });
+        const send = async () => {
+          const text = input.value;
+          if (!text.trim()) return;
+          const ok = await invoke("reply", { deviceId: n.deviceId, key: n.key, text }).catch(() => false);
+          toast(ok ? t("replySending") : t("syncNoPhone"));
+          if (ok) { replyOpen = null; renderNotes(list); }
+        };
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+        box = el("div", { class: "reply-box" }, input, el("button", { class: "btn small primary", onclick: send }, t("send")));
+        setTimeout(() => input.focus(), 0);
+      }
       list.append(el("div", { class: "note" + (n.id === freshId ? " fresh" : "") }, iconFor(n.pkg),
         el("div", { class: "body" },
           el("div", { class: "head" }, el("span", {}, n.appName || n.pkg), el("span", {}, clock(n.time))),
           n.title ? el("div", { class: "title", dir: "auto" }, hl(n.title)) : null,
           n.text ? el("div", { class: "text", dir: "auto" }, hl(n.text)) : null,
-          tools)));
+          tools, box)));
     }
     if (hasMore) list.append(el("button", { class: "btn ghost more", onclick: () => load(false) }, t("loadMore")));
     list.scrollTop = top;
@@ -287,7 +326,66 @@
         el("span", { class: "t" }, clock(m.date))));
     }
     list.append(box);
+    const address = (msgs.find((m) => m.address) || {}).address;
+    if (address) {
+      const input = el("textarea", { class: "compose-input", dir: "auto", rows: "2", placeholder: t("smsPlaceholder") });
+      const send = async () => { if (await sendSms(view.deviceId, address, input.value)) input.value = ""; };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+      list.append(el("div", { class: "compose" }, input, el("button", { class: "btn primary", onclick: send }, t("send"))));
+    }
     list.scrollTop = list.scrollHeight;
+  }
+
+  // ---------------------------------------------------------------- files
+
+  const fmtSize = (b) => b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+
+  async function sendFiles(paths) {
+    if (!paths || !paths.length) return;
+    try {
+      const n = await invoke("send_files", { deviceId: null, paths });
+      toast(n ? t("filesSending", { n: num(n) }) : t("fileFailed"));
+    } catch (e) {
+      toast(String(e).includes("no_phone") ? t("syncNoPhone") : t("fileFailed"));
+    }
+  }
+
+  async function pickFiles() {
+    if (!connectedDevice()) { toast(t("syncNoPhone")); return; }
+    try {
+      const picked = await tauri.dialog.open({ multiple: true, directory: false });
+      if (picked) sendFiles(Array.isArray(picked) ? picked : [picked]);
+    } catch (e) { console.error(e); }
+  }
+
+  function renderTransfers() {
+    const box = $("transfers");
+    const list = Object.entries(transfers).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+    $("transfersCard").hidden = !list.length;
+    box.innerHTML = "";
+    for (const [id, x] of list) {
+      const pct = x.size ? Math.min(100, Math.round((x.done / x.size) * 100)) : (x.finished ? 100 : 0);
+      const state = !x.finished ? `${num(pct)}٪` : x.ok ? "✓" : "✗";
+      const actions = x.finished && x.ok && x.incoming && x.path
+        ? el("button", { class: "btn small ghost", onclick: () => invoke("show_file", { path: x.path }) }, t("showFile"))
+        : null;
+      box.append(el("div", { class: "xfer" + (x.finished && !x.ok ? " failed" : "") },
+        el("div", { class: "row1" }, el("span", { class: "dir" }, x.incoming ? "⬇" : "⬆"), el("span", { class: "fname", dir: "auto", title: x.name }, x.name), el("span", { class: "st" }, state)),
+        el("div", { class: "bar" }, el("div", { style: `width:${pct}%` })),
+        el("div", { class: "meta" }, x.size ? fmtSize(x.size) : "", actions)));
+    }
+  }
+
+  function onFileEvent(ev) {
+    const x = transfers[ev.id] || (transfers[ev.id] = { at: Date.now() });
+    x.name = ev.name; x.incoming = ev.incoming;
+    if (ev.kind === "file_progress") { x.done = ev.done; x.size = ev.size; }
+    else {
+      x.finished = true; x.ok = ev.ok; x.path = ev.path;
+      if (x.ok) x.done = x.size;
+      toast(ev.ok ? (ev.incoming ? t("fileReceived", { name: ev.name }) : t("fileSent", { name: ev.name })) : t("fileFailed"));
+    }
+    renderTransfers();
   }
 
   // ---------------------------------------------------------------- settings
@@ -384,12 +482,26 @@
       case "notification": liveUpdate(); break;
       case "clipboard": toast(t("phoneClipboard", { name: deviceName(ev.deviceId) })); break;
       case "battery": batteries[ev.deviceId] = { level: ev.level, charging: ev.charging }; renderDevices(); break;
+      case "notification_removed":
+        if (replyable.delete(`${ev.deviceId}|${ev.key}`) && (view.type === "all" || view.type === "app")) renderNotes($("list"));
+        break;
+      case "reply_result": toast(ev.ok ? t("replySent") : t("replyFailed")); break;
+      case "sms_sent": toast(ev.ok ? t("smsSent") : t("smsFailed")); break;
+      case "file_progress":
+      case "file_done": onFileEvent(ev); break;
     }
   }
 
   // ---------------------------------------------------------------- wire up
 
   $("btnPair").onclick = openPair;
+  $("btnSendFile").onclick = pickFiles;
+  $("btnFilesFolder").onclick = () => invoke("show_file", { path: null });
+  $("btnSmsCancel").onclick = () => ($("smsModal").hidden = true);
+  $("btnSmsSend").onclick = async () => {
+    const d = connectedDevice();
+    if (d && await sendSms(d.id, $("smsTo").value, $("smsText").value)) $("smsModal").hidden = true;
+  };
   $("btnPairClose").onclick = closePair;
   $("btnNewCode").onclick = newCode;
   $("btnBack").onclick = () => go({ type: "sms" });
@@ -404,12 +516,27 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => load(true), 250);
   });
-  for (const m of ["pairModal", "settingsModal"]) {
+  for (const m of ["pairModal", "settingsModal", "smsModal"]) {
     $(m).addEventListener("click", (e) => { if (e.target.id === m) (m === "pairModal" ? closePair() : ($(m).hidden = true)); });
   }
   setInterval(refresh, 15000); // picks up network/IP changes
 
   listen("bridge", (e) => onBridge(e.payload));
+  listen("replyable", (e) => {
+    const k = `${e.payload.deviceId}|${e.payload.key}`;
+    if (!replyable.has(k)) {
+      replyable.add(k);
+      if (view.type === "all" || view.type === "app") renderNotes($("list"));
+    }
+  });
+  // Drag files from Explorer onto the window to send them to the phone.
+  try {
+    tauri.webview.getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      document.body.classList.toggle("dropping", p.type === "enter" || p.type === "over");
+      if (p.type === "drop") { document.body.classList.remove("dropping"); sendFiles(p.paths); }
+    });
+  } catch (e) { console.error(e); }
   listen("clip_sent", () => toast(t("clipSent")));
   listen("sms", async (e) => {
     await refresh();

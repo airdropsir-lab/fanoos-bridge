@@ -126,3 +126,29 @@ select { background: var(--card2); color: var(--text); border: 1px solid var(--l
 /* Sent messages always on the right, received on the left (like messaging apps). */
 [dir="rtl"] .bubble { align-self: flex-end; }
 [dir="rtl"] .bubble.me { align-self: flex-start; }
+
+/* v0.4: reply, SMS compose, files */
+.reply-box { display: flex; gap: 6px; margin-top: 8px; }
+.reply-input, .compose-input, #smsModal input, #smsModal textarea {
+  flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 10px; font: inherit; resize: vertical;
+}
+.reply-input:focus, .compose-input:focus, #smsModal input:focus, #smsModal textarea:focus { outline: none; border-color: var(--amber); }
+.compose { position: sticky; bottom: -1px; display: flex; gap: 8px; align-items: flex-end; padding: 10px 0 2px; background: var(--card); margin-top: 10px; border-top: 1px solid var(--line); }
+#smsModal .field { flex-direction: column; align-items: stretch; gap: 6px; }
+.xfer { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.xfer:last-child { border-bottom: 0; }
+.xfer .row1 { display: flex; gap: 6px; align-items: center; }
+.xfer .fname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xfer .st { color: var(--muted); font-size: 12px; }
+.xfer .bar { height: 4px; background: var(--card2); border-radius: 4px; margin: 6px 0 4px; overflow: hidden; }
+.xfer .bar div { height: 100%; background: var(--amber); transition: width .3s; }
+.xfer.failed .bar div { background: #c0504d; }
+.xfer .meta { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
+#transfersCard .row { margin-top: 0; }
+#transfersCard h2 { margin: 0; }
+.drop-hint { display: none; }
+body.dropping .drop-hint {
+  display: grid; place-items: center; position: fixed; inset: 12px; z-index: 30; border: 3px dashed var(--amber);
+  border-radius: 20px; background: rgba(3, 7, 16, .75); color: var(--amber2); font-size: 22px; font-weight: 700; pointer-events: none;
+}
