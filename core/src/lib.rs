@@ -6,6 +6,7 @@
 pub mod history;
 pub mod identity;
 pub mod protocol;
+pub mod relay;
 pub mod store;
 
 use std::collections::HashMap;
@@ -68,6 +69,8 @@ pub struct DeviceView {
     pub platform: String,
     pub paired_at: i64,
     pub connected: bool,
+    /// Connected through a relay server (different networks).
+    pub remote: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,10 +98,11 @@ pub struct PairingInfo {
 struct Session {
     conn_id: u64,
     name: String,
+    remote: bool,
     tx: mpsc::UnboundedSender<FromPc>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     pc_id: String,
     pc_name: String,
     fingerprint: String,
@@ -108,6 +112,9 @@ struct Inner {
     sessions: Mutex<HashMap<String, Session>>,
     events: mpsc::UnboundedSender<BridgeEvent>,
     next_conn: AtomicU64,
+    acceptor: tokio_rustls::TlsAcceptor,
+    relays: Vec<relay::RelayServer>,
+    relay_tasks: Mutex<HashMap<String, Vec<tokio::task::AbortHandle>>>,
 }
 
 pub struct Bridge {
@@ -148,8 +155,20 @@ pub fn local_ips() -> Vec<String> {
 }
 
 impl Bridge {
+    /// Starts the server. Remote access through the built-in relays is enabled
+    /// automatically unless bound to loopback (tests).
     pub async fn start(
         cfg: BridgeConfig,
+        events: mpsc::UnboundedSender<BridgeEvent>,
+    ) -> Result<Bridge, BridgeError> {
+        let relays = if cfg.bind_ip.is_loopback() { Vec::new() } else { relay::default_relays() };
+        Self::start_with_relays(cfg, relays, events).await
+    }
+
+    /// Like [`Bridge::start`] with an explicit relay list (empty = LAN only).
+    pub async fn start_with_relays(
+        cfg: BridgeConfig,
+        relays: Vec<relay::RelayServer>,
         events: mpsc::UnboundedSender<BridgeEvent>,
     ) -> Result<Bridge, BridgeError> {
         let identity = identity::Identity::load_or_create(&cfg.data_dir)?;
@@ -168,9 +187,12 @@ impl Bridge {
             sessions: Mutex::new(HashMap::new()),
             events,
             next_conn: AtomicU64::new(1),
+            acceptor: tokio_rustls::TlsAcceptor::from(identity.tls.clone()),
+            relays,
+            relay_tasks: Mutex::new(HashMap::new()),
         });
 
-        let acceptor = tokio_rustls::TlsAcceptor::from(identity.tls.clone());
+        let acceptor = inner.acceptor.clone();
         let accept_inner = inner.clone();
         tokio::spawn(async move {
             loop {
@@ -192,6 +214,9 @@ impl Bridge {
             }
         });
 
+        if !inner.relays.is_empty() {
+            relay::spawn_supervisor(inner.clone());
+        }
         let mdns = if cfg.enable_mdns { advertise(&inner).ok() } else { None };
         Ok(Bridge { inner, _mdns: mdns })
     }
@@ -219,6 +244,7 @@ impl Bridge {
             .into_iter()
             .map(|d| DeviceView {
                 connected: sessions.contains_key(&d.id),
+                remote: sessions.get(&d.id).map(|s| s.remote).unwrap_or(false),
                 id: d.id,
                 name: d.name,
                 platform: d.platform,
@@ -284,6 +310,7 @@ impl Bridge {
     pub fn remove_device(&self, id: &str) -> Result<bool, BridgeError> {
         // Dropping the session's sender ends its connection loop.
         self.inner.sessions.lock().unwrap().remove(id);
+        relay::stop_device(&self.inner, id);
         self.inner.store.lock().unwrap().remove(id)
     }
 
@@ -324,9 +351,12 @@ fn advertise(inner: &Inner) -> Result<mdns_sd::ServiceDaemon, mdns_sd::Error> {
     Ok(mdns)
 }
 
-type Ws = tokio_tungstenite::WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>;
+pub trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> Io for T {}
 
-async fn send(ws: &mut futures_util::stream::SplitSink<Ws, Message>, m: &FromPc) -> Result<(), BridgeError> {
+type Ws<S> = tokio_tungstenite::WebSocketStream<tokio_rustls::server::TlsStream<S>>;
+
+async fn send<S: Io>(ws: &mut futures_util::stream::SplitSink<Ws<S>, Message>, m: &FromPc) -> Result<(), BridgeError> {
     let s = serde_json::to_string(m)?;
     ws.send(Message::Text(s)).await.map_err(|e| BridgeError::Io(std::io::Error::other(e)))
 }
@@ -338,7 +368,17 @@ async fn handle_conn(
     addr: SocketAddr,
 ) -> Result<(), BridgeError> {
     let _ = tcp.set_nodelay(true);
-    let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp))
+    handle_stream(inner, acceptor, tcp, addr.ip().to_string()).await
+}
+
+/// Runs one phone session over any byte stream (a LAN socket or a relay tunnel).
+pub(crate) async fn handle_stream<S: Io>(
+    inner: Arc<Inner>,
+    acceptor: tokio_rustls::TlsAcceptor,
+    io: S,
+    addr: String,
+) -> Result<(), BridgeError> {
+    let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(io))
         .await
         .map_err(|_| BridgeError::Tls("tls handshake timeout".into()))??;
 
@@ -401,6 +441,7 @@ async fn handle_conn(
                     platform: rec.platform,
                     paired_at: rec.paired_at,
                     connected: true,
+                    remote: addr.starts_with("relay:"),
                 },
             });
             (rec.id, rec.name)
@@ -432,11 +473,11 @@ async fn handle_conn(
         .sessions
         .lock()
         .unwrap()
-        .insert(device_id.clone(), Session { conn_id, name: device_name.clone(), tx });
+        .insert(device_id.clone(), Session { conn_id, name: device_name.clone(), remote: addr.starts_with("relay:"), tx });
     let _ = inner.events.send(BridgeEvent::DeviceConnected {
         id: device_id.clone(),
         name: device_name.clone(),
-        addr: addr.ip().to_string(),
+        addr,
     });
 
     let result = session_loop(&inner, &device_id, &mut sink, &mut stream, &mut rx).await;
@@ -450,7 +491,7 @@ async fn handle_conn(
     result
 }
 
-async fn next_text(stream: &mut futures_util::stream::SplitStream<Ws>) -> Option<String> {
+async fn next_text<S: Io>(stream: &mut futures_util::stream::SplitStream<Ws<S>>) -> Option<String> {
     while let Some(msg) = stream.next().await {
         match msg {
             Ok(Message::Text(t)) => return Some(t),
@@ -461,11 +502,11 @@ async fn next_text(stream: &mut futures_util::stream::SplitStream<Ws>) -> Option
     None
 }
 
-async fn session_loop(
+async fn session_loop<S: Io>(
     inner: &Inner,
     device_id: &str,
-    sink: &mut futures_util::stream::SplitSink<Ws, Message>,
-    stream: &mut futures_util::stream::SplitStream<Ws>,
+    sink: &mut futures_util::stream::SplitSink<Ws<S>, Message>,
+    stream: &mut futures_util::stream::SplitStream<Ws<S>>,
     rx: &mut mpsc::UnboundedReceiver<FromPc>,
 ) -> Result<(), BridgeError> {
     let mut ping = tokio::time::interval(PING_EVERY);
