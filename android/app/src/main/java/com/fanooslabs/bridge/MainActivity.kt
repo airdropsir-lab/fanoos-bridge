@@ -100,6 +100,23 @@ class MainActivity : AppCompatActivity() {
                 else -> askPhotos.launch(PhotoSync.permission)
             }
         }
+        b.swAwake.isChecked = Prefs.keepScreenOn
+        b.swAwake.setOnCheckedChangeListener { _, on ->
+            Prefs.keepScreenOn = on
+            if (!on) KeepAwake.off()
+        }
+        b.swKeepPerm.isChecked = Prefs.keepMirrorPermission
+        b.swKeepPerm.setOnCheckedChangeListener { _, on ->
+            Prefs.keepMirrorPermission = on
+            if (!on && !ScreenMirror.isRunning) ScreenMirror.release()
+        }
+        b.swDim.isChecked = Prefs.dimWhileMirroring
+        b.swDim.setOnCheckedChangeListener { _, on ->
+            Prefs.dimWhileMirroring = on
+            if (on && !ControlService.isEnabled(this)) {
+                Toast.makeText(this, R.string.dim_needs_control, Toast.LENGTH_LONG).show()
+            }
+        }
         b.swClipboard.isChecked = Prefs.clipboardSync
         b.swClipboard.setOnCheckedChangeListener { _, on -> Prefs.clipboardSync = on }
 

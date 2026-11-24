@@ -52,6 +52,10 @@ object ScreenMirror {
 
     val isRunning get() = running
 
+    /** Screen permission still held from an earlier session (no new confirmation needed). */
+    private val hasPermission get() = projection != null && display != null
+    private val releaseLater = Runnable { release() }
+
     /** The PC asked to see the screen. Android requires the user to confirm on the phone. */
     fun request(ctx: Context, m: JSONObject) {
         appCtx = ctx.applicationContext
@@ -59,6 +63,15 @@ object ScreenMirror {
         bitrate = m.optInt("bitrate", 4_000_000).coerceIn(500_000, 20_000_000)
         if (running) {
             main.post { restartEncoder() }
+            return
+        }
+        if (hasPermission) {
+            // Permission kept from last time: start again without asking.
+            main.post {
+                main.removeCallbacks(releaseLater)
+                running = true
+                restartEncoder()
+            }
             return
         }
         state("waiting")
@@ -102,7 +115,8 @@ object ScreenMirror {
             }
             projection = p
             p.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() = main.post { stop() }.let { }
+                // The user (or Android) ended screen sharing: drop the kept permission too.
+                override fun onStop() = main.post { release() }.let { }
             }, main)
             running = true
             restartEncoder()
@@ -195,6 +209,7 @@ object ScreenMirror {
         val t = HandlerThread("mirror-encoder").also { it.start() }
         worker = t
         Handler(t.looper).post { drain(c) }
+        KeepAwake.on(appCtx!!)
         state("started", w, h)
     }
 
@@ -248,9 +263,35 @@ object ScreenMirror {
         inputSurface = null
     }
 
+    /**
+     * The PC closed the screen view (or the connection dropped). If the user chose to keep
+     * the permission, only the encoder stops and the next request starts without asking;
+     * otherwise everything is released.
+     */
     fun stop() = main.post {
-        if (!running && projection == null) return@post
+        if (!Prefs.keepMirrorPermission || !hasPermission) return@post release()
+        if (!running) return@post
         running = false
+        stopEncoder()
+        runCatching { display?.surface = null }
+        KeepAwake.off()
+        state("stopped")
+        // Not used for a while (e.g. the PC stayed disconnected): give the permission back.
+        main.removeCallbacks(releaseLater)
+        main.postDelayed(releaseLater, if (Bridge.isConnected) KEEP_CONNECTED_MS else KEEP_OFFLINE_MS)
+    }
+
+    /** Ends screen sharing completely; the next request asks the user again. */
+    fun release() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { release() }
+            return
+        }
+        main.removeCallbacks(releaseLater)
+        if (!running && projection == null) return
+        val wasRunning = running
+        running = false
+        KeepAwake.off()
         appCtx?.getSystemService(DisplayManager::class.java)?.runCatching { unregisterDisplayListener(displayListener) }
         stopEncoder()
         display?.release()
@@ -258,8 +299,11 @@ object ScreenMirror {
         projection?.runCatching { stop() }
         projection = null
         BridgeService.instance?.disableProjection()
-        state("stopped")
+        if (wasRunning) state("stopped")
     }
+
+    private const val KEEP_CONNECTED_MS = 6 * 60 * 60 * 1000L
+    private const val KEEP_OFFLINE_MS = 15 * 60 * 1000L
 
     private fun state(s: String, w: Int = 0, h: Int = 0) {
         Bridge.send(

@@ -62,6 +62,21 @@ object Prefs {
         get() = sp.getLong("lastPhotoId", 0L)
         set(v) = sp.edit().putLong("lastPhotoId", v).apply()
 
+    /** Screen sharing: keep the phone screen on (it stops the picture when it turns off). */
+    var keepScreenOn: Boolean
+        get() = sp.getBoolean("keepScreenOn", true)
+        set(v) = sp.edit().putBoolean("keepScreenOn", v).apply()
+
+    /** Screen sharing: keep Android's permission so the PC can start again without asking. */
+    var keepMirrorPermission: Boolean
+        get() = sp.getBoolean("keepMirrorPerm", true)
+        set(v) = sp.edit().putBoolean("keepMirrorPerm", v).apply()
+
+    /** Screen sharing: dim the phone's own screen (needs remote control turned on). */
+    var dimWhileMirroring: Boolean
+        get() = sp.getBoolean("dimMirror", false)
+        set(v) = sp.edit().putBoolean("dimMirror", v).apply()
+
     var proUnlocked: Boolean
         get() = sp.getBoolean("pro", false)
         set(v) = sp.edit().putBoolean("pro", v).apply()

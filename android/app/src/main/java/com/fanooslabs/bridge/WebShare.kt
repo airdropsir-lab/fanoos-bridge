@@ -1,12 +1,14 @@
 package com.fanooslabs.bridge
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -18,6 +20,9 @@ import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.concurrent.thread
 
 /**
@@ -42,6 +47,8 @@ object WebShare {
     private var pin = ""
     private var failures = 0
     private var lockedUntil = 0L
+    private var pageBytes: ByteArray? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     fun start(ctx: Context) {
         if (server != null) return
@@ -52,6 +59,7 @@ object WebShare {
         pin = (SecureRandom().nextInt(900_000) + 100_000).toString()
         val port = sock.localPort
         _status.value = Status(true, "http://$ip:$port", pin, 0)
+        holdWifi(true)
         thread(name = "web-share", isDaemon = true) {
             while (!sock.isClosed) {
                 val c = runCatching { sock.accept() }.getOrNull() ?: break
@@ -63,6 +71,7 @@ object WebShare {
     fun stop() {
         runCatching { server?.close() }
         server = null
+        holdWifi(false)
         shared.clear()
         _sharedVersion.value++
         _status.value = Status()
@@ -80,6 +89,22 @@ object WebShare {
     fun removeShared(id: String) {
         shared.removeAll { it.id == id }
         _sharedVersion.value++
+    }
+
+    /**
+     * Phones put Wi-Fi to sleep between packets to save battery, which makes every request
+     * from the browser wait. Keep Wi-Fi fully awake while the share screen is open.
+     */
+    @Suppress("DEPRECATION")
+    private fun holdWifi(on: Boolean) {
+        if (!on) {
+            wifiLock?.runCatching { if (isHeld) release() }
+            wifiLock = null
+            return
+        }
+        val wm = appCtx?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+        val mode = if (android.os.Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wifiLock = runCatching { wm.createWifiLock(mode, "fanoos:webshare").apply { setReferenceCounted(false); acquire() } }.getOrNull()
     }
 
     /** Wi-Fi (or hotspot) address of the phone. */
@@ -139,8 +164,10 @@ object WebShare {
 
     private fun handle(c: Socket) {
         c.soTimeout = 30_000
+        // Send small replies at once (no Nagle delay) and write headers + body in one go.
+        c.tcpNoDelay = true
         val input = BufferedInputStream(c.getInputStream(), 64 * 1024)
-        val out = c.getOutputStream()
+        val out = BufferedOutputStream(c.getOutputStream(), 64 * 1024)
         val r = readRequest(input) ?: return
         val ok = authorized(r)
         val cookie = if (ok && r.query["k"] == pin) "Set-Cookie: fbk=$pin; Path=/; HttpOnly; SameSite=Strict\r\n" else ""
@@ -149,6 +176,7 @@ object WebShare {
             !ok -> json(out, 403, JSONObject().put("error", "pin"))
             r.method == "GET" && r.path == "/api/list" -> list(out, cookie)
             r.method == "GET" && r.path.startsWith("/dl/") -> download(out, r.path.removePrefix("/dl/"))
+            r.method == "GET" && r.path == "/zip" -> zipAll(out)
             r.method == "POST" && r.path == "/up" -> upload(out, r)
             else -> json(out, 404, JSONObject().put("error", "not_found"))
         }
@@ -156,7 +184,7 @@ object WebShare {
     }
 
     private fun page(out: OutputStream, cookie: String) {
-        val html = appCtx!!.assets.open("web/index.html").use { it.readBytes() }
+        val html = pageBytes ?: appCtx!!.assets.open("web/index.html").use { it.readBytes() }.also { pageBytes = it }
         out.write(
             ("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.size}\r\n" +
                 "Cache-Control: no-store\r\n${cookie}Connection: close\r\n\r\n").toByteArray(),
@@ -177,7 +205,7 @@ object WebShare {
     private fun list(out: OutputStream, cookie: String) {
         val files = JSONArray()
         shared.forEach { files.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
-        val body = JSONObject().put("files", files).put("phone", Prefs.deviceName).put("pro", Pro.isPro)
+        val body = JSONObject().put("files", files).put("zip", shared.count { Pro.webBlocked(it.name, it.size) == null }).put("phone", Prefs.deviceName).put("pro", Pro.isPro)
             .put("maxFree", Pro.FREE_WEB_MAX_BYTES).put("freeTypes", JSONArray(Pro.FREE_WEB_TYPES.toList()))
         json(out, 200, body, cookie)
     }
@@ -192,6 +220,35 @@ object WebShare {
                 "Content-Disposition: attachment; filename=\"file\"; filename*=UTF-8''$encoded\r\nConnection: close\r\n\r\n").toByteArray(),
         )
         input.use { it.copyTo(out, 256 * 1024) }
+    }
+
+    /** "Download all": every allowed file in one ZIP, streamed (no temp copy on the phone). */
+    private fun zipAll(out: OutputStream) {
+        val files = shared.filter { Pro.webBlocked(it.name, it.size) == null }
+        if (files.isEmpty()) return json(out, 404, JSONObject().put("error", "empty"))
+        val zipName = "Fanoos-Bridge-${Prefs.deviceName}.zip".replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val encoded = URLEncoder.encode(zipName, "UTF-8").replace("+", "%20")
+        out.write(
+            ("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n" +
+                "Content-Disposition: attachment; filename=\"files.zip\"; filename*=UTF-8''$encoded\r\nConnection: close\r\n\r\n").toByteArray(),
+        )
+        val zip = ZipOutputStream(out)
+        // Photos and videos are already compressed: storing is much faster on the phone.
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        val used = HashSet<String>()
+        for (f in files) {
+            val input = runCatching { appCtx!!.contentResolver.openInputStream(f.uri) }.getOrNull() ?: continue
+            var name = f.name
+            var n = 1
+            while (!used.add(name.lowercase())) {
+                n++
+                name = f.name.substringBeforeLast('.') + " ($n)" + (if (f.name.contains('.')) "." + f.name.substringAfterLast('.') else "")
+            }
+            zip.putNextEntry(ZipEntry(name))
+            input.use { it.copyTo(zip, 256 * 1024) }
+            zip.closeEntry()
+        }
+        zip.finish()
     }
 
     private fun upload(out: OutputStream, r: Req) {

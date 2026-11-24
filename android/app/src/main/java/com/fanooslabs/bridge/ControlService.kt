@@ -21,6 +21,7 @@ import org.json.JSONObject
 class ControlService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
+        KeepAwake.refresh()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
