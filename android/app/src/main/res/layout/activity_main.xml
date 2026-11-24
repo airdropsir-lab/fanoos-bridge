@@ -244,6 +244,27 @@
                         android:text="@string/opt_photos"
                         android:textColor="@color/text" />
 
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swAwake"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/opt_awake"
+                        android:textColor="@color/text" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swKeepPerm"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/opt_keep_perm"
+                        android:textColor="@color/text" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swDim"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/opt_dim"
+                        android:textColor="@color/text" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSendClip"
                         style="@style/Widget.Material3.Button.OutlinedButton"
