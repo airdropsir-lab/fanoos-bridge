@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -18,6 +18,20 @@ use crate::protocol::{FileOffer, FromPc, FILE_CHUNK_BYTES, FILE_WINDOW};
 use crate::{BridgeEvent, Inner};
 
 const ACK_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Outgoing transfers run on their own small runtime: `send_file` is called from
+/// plain threads (Tauri commands) where no Tokio runtime is current.
+fn runtime() -> &'static tokio::runtime::Runtime {
+    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("fbridge-files")
+            .enable_all()
+            .build()
+            .expect("file transfer runtime")
+    })
+}
 
 pub(crate) struct Incoming {
     device_id: String,
@@ -232,7 +246,7 @@ pub(crate) fn send_file(inner: Arc<Inner>, device_id: String, path: PathBuf) -> 
     let (ack_tx, ack_rx) = mpsc::unbounded_channel();
     inner.transfers.lock().unwrap().acks.insert(id.clone(), ack_tx);
     let tid = id.clone();
-    tokio::spawn(async move {
+    runtime().spawn(async move {
         let ok = stream_file(&inner, &device_id, &tid, &name, size, &path, ack_rx).await;
         inner.transfers.lock().unwrap().acks.remove(&tid);
         if !ok {
