@@ -220,6 +220,24 @@ fn show_file(state: State<'_, AppState>, path: Option<String>) {
     let _ = cmd.spawn();
 }
 
+/// Rings the phone loudly so it can be found (or stops ringing).
+#[tauri::command]
+fn ring_phone(state: State<'_, AppState>, device_id: String, on: bool) -> bool {
+    state.bridge.ring(&device_id, on)
+}
+
+/// Play/pause, next or previous for what is playing on the phone.
+#[tauri::command]
+fn media_cmd(state: State<'_, AppState>, device_id: String, action: String) -> bool {
+    state.bridge.media_cmd(&device_id, &action)
+}
+
+/// Declines the call ringing on the phone.
+#[tauri::command]
+fn reject_call(state: State<'_, AppState>, device_id: String) -> bool {
+    state.bridge.reject_call(&device_id)
+}
+
 /// Asks connected phones to resend their recent SMS. Returns how many phones were asked.
 #[tauri::command]
 fn sync_sms(state: State<'_, AppState>) -> usize {
@@ -302,6 +320,11 @@ fn handle_event(app: &AppHandle, shared: &AppState, ev: &BridgeEvent) {
                 let _ = c.set_text(text.clone());
             }
         }
+        BridgeEvent::Call { call, .. } if call.state == "ringing" && shared.toasts.load(Ordering::Relaxed) => {
+            let who = if call.name.is_empty() { call.number.clone() } else { call.name.clone() };
+            let who = if who.is_empty() { "📞".to_string() } else { format!("📞 {who}") };
+            let _ = app.notification().builder().title(who).body("تماس ورودی · Incoming call").show();
+        }
         BridgeEvent::SmsBatch { device_id, items, done } => {
             let added = shared.history.add_sms(device_id, items).unwrap_or(0);
             let _ = app.emit("sms", serde_json::json!({ "added": added, "done": done }));
@@ -334,7 +357,10 @@ fn main() {
             reply,
             send_sms,
             send_files,
-            show_file
+            show_file,
+            ring_phone,
+            media_cmd,
+            reject_call
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
