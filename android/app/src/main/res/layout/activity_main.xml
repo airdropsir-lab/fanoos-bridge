@@ -178,6 +178,17 @@
                         android:text="@string/allow" />
                 </LinearLayout>
 
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/RowText" android:text="@string/perm_control" />
+                    <TextView android:id="@+id/okControl" style="@style/Ok" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnControl"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/grant" />
+                </LinearLayout>
+
                 <LinearLayout android:id="@+id/rowPostNotif" style="@style/Row">
                     <TextView style="@style/RowText" android:text="@string/perm_post_notif" />
                     <TextView android:id="@+id/okPostNotif" style="@style/Ok" />
