@@ -84,4 +84,18 @@
     <string name="mirror_channel">Screen sharing requests</string>
     <string name="mirror_request_title">%1$s wants to show your screen</string>
     <string name="mirror_request_text">Tap to allow screen sharing</string>
+    <string name="opt_photos">Send new photos to PC automatically</string>
+    <string name="web_open">Share with a browser (no install on the PC)</string>
+    <string name="web_title">Browser sharing</string>
+    <string name="web_how">On any computer on the same Wi-Fi, open this address in a browser and enter the PIN (or scan the code):</string>
+    <string name="web_pin">PIN: %1$s</string>
+    <string name="web_received">Files received from the browser: %1$d</string>
+    <string name="web_no_wifi">Connect the phone to Wi-Fi (or turn on its hotspot) to share with a browser.</string>
+    <string name="web_shared">Files you share</string>
+    <string name="web_shared_empty">Add files so the browser can download them</string>
+    <string name="web_add">Add files</string>
+    <string name="web_stop">Stop sharing</string>
+    <string name="web_pro_only">Pro</string>
+    <string name="web_limits_free">Free plan: photos and documents up to 50 MB each. Pro removes the limits.</string>
+    <string name="web_limits_pro">Pro: any file type, no size limit.</string>
 </resources>
