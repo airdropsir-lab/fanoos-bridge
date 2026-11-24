@@ -1,6 +1,6 @@
 [package]
 name = "fanoos-bridge"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 publish = false
 
@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 bridge-core = { path = "../../core" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 arboard = { version = "3", default-features = false }
