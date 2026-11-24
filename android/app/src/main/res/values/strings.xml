@@ -78,4 +78,10 @@
     <string name="find_phone_ringing">Your PC is looking for this phone</string>
     <string name="find_phone_tap">Tap to stop</string>
     <string name="find_phone_stop">Stop</string>
+    <string name="perm_control">Control from PC (screen sharing)</string>
+    <string name="control_label">Fanoos Bridge – control from PC</string>
+    <string name="control_desc">Lets your paired PC tap, swipe and type on this phone, only while you are sharing the screen with it. Nothing is collected or sent anywhere else.</string>
+    <string name="mirror_channel">Screen sharing requests</string>
+    <string name="mirror_request_title">%1$s wants to show your screen</string>
+    <string name="mirror_request_text">Tap to allow screen sharing</string>
 </resources>
