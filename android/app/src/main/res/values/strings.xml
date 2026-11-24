@@ -62,4 +62,20 @@
     <string name="file_tap_to_open">Tap to open</string>
     <string name="file_started">Sending to %1$s…</string>
     <string name="file_none">No file to send</string>
+    <string name="files_title">Files</string>
+    <string name="files_send">Send files to PC</string>
+    <string name="files_open_folder">Open downloads</string>
+    <string name="files_hint">Received files are saved in Download/Fanoos Bridge. You can also use Share → Send file to PC in any app.</string>
+    <string name="files_recent">Recent transfers</string>
+    <string name="files_empty">No files yet</string>
+    <string name="files_clear">Clear list</string>
+    <string name="files_from_pc">From PC</string>
+    <string name="files_to_pc">To PC</string>
+    <string name="file_cannot_open">No app can open this file</string>
+    <string name="back">Back</string>
+    <string name="perm_calls">Calls (show and decline calls on PC)</string>
+    <string name="find_phone">Find my phone</string>
+    <string name="find_phone_ringing">Your PC is looking for this phone</string>
+    <string name="find_phone_tap">Tap to stop</string>
+    <string name="find_phone_stop">Stop</string>
 </resources>
