@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
-pub use protocol::{FromPc, FromPhone, PhoneNotification, SmsItem};
+pub use protocol::{CallState, FromPc, FromPhone, MediaState, PhoneNotification, SmsItem};
 use store::{DeviceStore, PairedDevice};
 
 pub const DEFAULT_PORT: u16 = 47821;
@@ -91,6 +91,8 @@ pub enum BridgeEvent {
     FileProgress { device_id: String, id: String, name: String, done: u64, size: u64, incoming: bool },
     /// `path`: where a received file was saved (or the sent file).
     FileDone { device_id: String, id: String, name: String, path: Option<String>, incoming: bool, ok: bool },
+    Media { device_id: String, media: MediaState },
+    Call { device_id: String, call: CallState },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -349,6 +351,22 @@ impl Bridge {
         self.send_to(device_id, m).then_some(id)
     }
 
+    /// Rings the phone loudly (find my phone), or stops ringing.
+    pub fn ring(&self, device_id: &str, on: bool) -> bool {
+        self.send_to(device_id, if on { FromPc::Ring } else { FromPc::RingStop })
+    }
+
+    /// Media control on the phone: `toggle`, `next` or `previous`.
+    pub fn media_cmd(&self, device_id: &str, action: &str) -> bool {
+        matches!(action, "toggle" | "next" | "previous")
+            && self.send_to(device_id, FromPc::MediaCmd { action: action.into() })
+    }
+
+    /// Declines the call that is ringing on the phone.
+    pub fn reject_call(&self, device_id: &str) -> bool {
+        self.send_to(device_id, FromPc::CallReject)
+    }
+
     /// Starts sending a file to a phone. Progress arrives as `FileProgress`/`FileDone` events.
     pub fn send_file(&self, device_id: &str, path: PathBuf) -> Result<String, String> {
         files::send_file(self.inner.clone(), device_id.to_string(), path)
@@ -590,6 +608,8 @@ async fn session_loop<S: Io>(
                     FromPhone::FileDone { id: fid } => { files::on_done(inner, &fid); None }
                     FromPhone::FileAck { id: fid, seq } => { files::on_ack(inner, &fid, seq); None }
                     FromPhone::FileCancel { id: fid } => { files::on_cancel(inner, &fid); None }
+                    FromPhone::Media(media) => Some(BridgeEvent::Media { device_id: id, media }),
+                    FromPhone::Call(call) => Some(BridgeEvent::Call { device_id: id, call }),
                     FromPhone::Ping => { send(sink, &FromPc::Pong).await?; None }
                     _ => None,
                 };

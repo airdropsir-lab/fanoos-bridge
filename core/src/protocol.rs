@@ -131,8 +131,37 @@ pub enum FromPhone {
     FileCancel {
         id: String,
     },
+    /// What is playing on the phone (`active: false` when nothing is).
+    Media(MediaState),
+    /// Phone call state: `ringing`, `offhook` (in a call) or `idle`.
+    Call(CallState),
     Ping,
     Pong,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaState {
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub playing: bool,
+    #[serde(default)]
+    pub app: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CallState {
+    pub state: String,
+    #[serde(default)]
+    pub number: String,
+    #[serde(default)]
+    pub name: String,
 }
 
 /// Messages the PC sends.
@@ -161,6 +190,13 @@ pub enum FromPc {
     FileAck { id: String, seq: u64 },
     FileDone { id: String },
     FileCancel { id: String },
+    /// Ring the phone loudly (find my phone); `RingStop` silences it.
+    Ring,
+    RingStop,
+    /// Media control: `toggle`, `next` or `previous`.
+    MediaCmd { action: String },
+    /// Decline the ringing call.
+    CallReject,
     Ping,
     Pong,
 }
@@ -227,6 +263,17 @@ mod tests {
         assert_eq!(s, r#"{"type":"file_offer","id":"f","name":"a.txt","size":3,"mime":"text/plain"}"#);
         let m: FromPhone = serde_json::from_str(r#"{"type":"file_chunk","id":"f","seq":0,"data":"YWJj"}"#).unwrap();
         assert!(matches!(m, FromPhone::FileChunk { seq: 0, .. }));
+        let m: FromPhone =
+            serde_json::from_str(r#"{"type":"media","active":true,"playing":true,"title":"Song"}"#).unwrap();
+        assert!(matches!(m, FromPhone::Media(MediaState { playing: true, .. })));
+        let m: FromPhone = serde_json::from_str(r#"{"type":"call","state":"ringing","number":"0912"}"#).unwrap();
+        assert!(matches!(m, FromPhone::Call(CallState { ref state, .. }) if state == "ringing"));
+        assert_eq!(serde_json::to_string(&FromPc::Ring).unwrap(), r#"{"type":"ring"}"#);
+        assert_eq!(
+            serde_json::to_string(&FromPc::MediaCmd { action: "next".into() }).unwrap(),
+            r#"{"type":"media_cmd","action":"next"}"#
+        );
+        assert_eq!(serde_json::to_string(&FromPc::CallReject).unwrap(), r#"{"type":"call_reject"}"#);
         let m: FromPhone = serde_json::from_str(r#"{"type":"sms_sent","id":"s1","ok":true}"#).unwrap();
         assert!(matches!(m, FromPhone::SmsSent { ok: true, .. }));
     }
