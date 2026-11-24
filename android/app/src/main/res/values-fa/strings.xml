@@ -45,11 +45,21 @@
     <string name="sent_to_pc">به %1$s فرستاده شد</string>
     <string name="not_connected">به کامپیوتر وصل نیست</string>
     <string name="clipboard_empty">کلیپ‌بورد خالی است</string>
-    <string name="perm_sms">دسترسی به پیامک‌ها (نمایش در کامپیوتر)</string>
+    <string name="perm_sms">دسترسی به پیامک‌ها (خواندن و ارسال از کامپیوتر)</string>
     <string name="channel_clipboard">متن از کامپیوتر</string>
     <string name="clip_from_pc">متن از کامپیوتر رسید؛ برای کپی بزنید</string>
     <string name="copy">کپی</string>
     <string name="copied_from_pc">کپی شد</string>
     <string name="err_relay_nopeer">از راه دور: کامپیوتر آنلاین نیست. برنامه کامپیوتر باید باز باشد و کامپیوتر به اینترنت وصل باشد.</string>
     <string name="err_relay_failed">از راه دور: اتصال به سرور واسط برقرار نشد (%1$s).</string>
+    <string name="share_file_to_pc">ارسال فایل به کامپیوتر</string>
+    <string name="channel_files">انتقال فایل</string>
+    <string name="file_receiving">در حال دریافت %1$s</string>
+    <string name="file_received">%1$s دریافت شد</string>
+    <string name="file_sending">در حال ارسال %1$s</string>
+    <string name="file_sent">%1$s فرستاده شد</string>
+    <string name="file_failed">انتقال انجام نشد: %1$s</string>
+    <string name="file_tap_to_open">برای باز کردن بزنید</string>
+    <string name="file_started">در حال ارسال به %1$s…</string>
+    <string name="file_none">فایلی برای ارسال نیست</string>
 </resources>
