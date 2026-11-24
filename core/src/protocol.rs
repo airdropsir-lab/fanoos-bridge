@@ -45,6 +45,9 @@ pub struct FileOffer {
     pub size: u64,
     #[serde(default)]
     pub mime: String,
+    /// Optional sub-folder for the receiver, e.g. "Photos" for automatic photo sync.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
 }
 
 pub const FILE_CHUNK_BYTES: usize = 128 * 1024;
@@ -296,6 +299,7 @@ mod tests {
             name: "a.txt".into(),
             size: 3,
             mime: "text/plain".into(),
+            folder: String::new(),
         }))
         .unwrap();
         assert_eq!(s, r#"{"type":"file_offer","id":"f","name":"a.txt","size":3,"mime":"text/plain"}"#);

@@ -112,7 +112,10 @@ fn finished(inner: &Inner, device_id: &str, id: &str, name: &str, path: Option<&
 // ---------------------------------------------------------------- receiving
 
 pub(crate) fn on_offer(inner: &Inner, device_id: &str, offer: FileOffer) {
-    let dir = inner.files_dir.lock().unwrap().clone();
+    let mut dir = inner.files_dir.lock().unwrap().clone();
+    if !offer.folder.trim().is_empty() {
+        dir = dir.join(safe_name(&offer.folder));
+    }
     let name = safe_name(&offer.name);
     let opened = std::fs::create_dir_all(&dir).and_then(|_| {
         let path = unique_path(&dir, &name);
@@ -267,7 +270,7 @@ async fn stream_file(
     mut acks: mpsc::UnboundedReceiver<u64>,
 ) -> bool {
     let Ok(mut file) = tokio::fs::File::open(path).await else { return false };
-    let offer = FileOffer { id: id.to_string(), name: name.to_string(), size, mime: String::new() };
+    let offer = FileOffer { id: id.to_string(), name: name.to_string(), size, mime: String::new(), folder: String::new() };
     if !send_to(inner, device_id, FromPc::FileOffer(offer)) {
         return false;
     }
