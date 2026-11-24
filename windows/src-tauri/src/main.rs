@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bridge_core::history::{AppSummary, History, NotificationQuery, SmsThread, StoredNotification, StoredSms};
-use bridge_core::{Bridge, BridgeConfig, BridgeEvent, DeviceView, PairingInfo, DEFAULT_PORT};
+use bridge_core::{Bridge, BridgeConfig, BridgeEvent, DeviceView, InputEvent, PairingInfo, DEFAULT_PORT};
+use tauri::ipc::{Channel, InvokeResponseBody};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -45,6 +46,8 @@ struct Shared {
     last_clip: Mutex<String>,
     /// Where files from phones are saved (Downloads\Fanoos Bridge).
     files_dir: PathBuf,
+    /// Screen sharing: (phone id, channel that receives raw video packets).
+    mirror: Mutex<Option<(String, Channel<InvokeResponseBody>)>>,
 }
 
 impl Shared {
@@ -220,6 +223,31 @@ fn show_file(state: State<'_, AppState>, path: Option<String>) {
     let _ = cmd.spawn();
 }
 
+/// Starts screen sharing. Video packets are pushed to `channel` as raw bytes.
+#[tauri::command]
+fn mirror_start(
+    state: State<'_, AppState>,
+    device_id: String,
+    max_size: u32,
+    bitrate: u32,
+    channel: Channel<InvokeResponseBody>,
+) -> bool {
+    *state.mirror.lock().unwrap() = Some((device_id.clone(), channel));
+    state.bridge.mirror_start(&device_id, max_size, bitrate)
+}
+
+#[tauri::command]
+fn mirror_stop(state: State<'_, AppState>, device_id: String) -> bool {
+    *state.mirror.lock().unwrap() = None;
+    state.bridge.mirror_stop(&device_id)
+}
+
+/// Remote-control input for the shared screen.
+#[tauri::command]
+fn mirror_input(state: State<'_, AppState>, device_id: String, input: InputEvent) -> bool {
+    state.bridge.send_input(&device_id, input)
+}
+
 /// Rings the phone loudly so it can be found (or stops ringing).
 #[tauri::command]
 fn ring_phone(state: State<'_, AppState>, device_id: String, on: bool) -> bool {
@@ -325,6 +353,14 @@ fn handle_event(app: &AppHandle, shared: &AppState, ev: &BridgeEvent) {
             let who = if who.is_empty() { "📞".to_string() } else { format!("📞 {who}") };
             let _ = app.notification().builder().title(who).body("تماس ورودی · Incoming call").show();
         }
+        BridgeEvent::Frame { device_id, data } => {
+            if let Some((id, ch)) = shared.mirror.lock().unwrap().as_ref() {
+                if id == device_id {
+                    let _ = ch.send(InvokeResponseBody::Raw(data.clone()));
+                }
+            }
+            return;
+        }
         BridgeEvent::SmsBatch { device_id, items, done } => {
             let added = shared.history.add_sms(device_id, items).unwrap_or(0);
             let _ = app.emit("sms", serde_json::json!({ "added": added, "done": done }));
@@ -360,7 +396,10 @@ fn main() {
             show_file,
             ring_phone,
             media_cmd,
-            reject_call
+            reject_call,
+            mirror_start,
+            mirror_stop,
+            mirror_input
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -401,6 +440,7 @@ fn main() {
                 toasts: AtomicBool::new(settings.toasts),
                 last_clip: Mutex::new(String::new()),
                 files_dir,
+                mirror: Mutex::new(None),
             });
             app.manage(shared.clone());
             spawn_clipboard_watcher(app.handle().clone(), shared.clone());
