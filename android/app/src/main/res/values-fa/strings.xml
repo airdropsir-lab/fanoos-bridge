@@ -62,4 +62,20 @@
     <string name="file_tap_to_open">برای باز کردن بزنید</string>
     <string name="file_started">در حال ارسال به %1$s…</string>
     <string name="file_none">فایلی برای ارسال نیست</string>
+    <string name="files_title">فایل‌ها</string>
+    <string name="files_send">ارسال فایل به کامپیوتر</string>
+    <string name="files_open_folder">باز کردن دانلودها</string>
+    <string name="files_hint">فایل‌های دریافتی در پوشه Download/Fanoos Bridge ذخیره می‌شوند. از منوی اشتراک‌گذاری هر برنامه هم می‌توانید «ارسال فایل به کامپیوتر» را بزنید.</string>
+    <string name="files_recent">انتقال‌های اخیر</string>
+    <string name="files_empty">هنوز فایلی منتقل نشده است</string>
+    <string name="files_clear">پاک کردن فهرست</string>
+    <string name="files_from_pc">از کامپیوتر</string>
+    <string name="files_to_pc">به کامپیوتر</string>
+    <string name="file_cannot_open">برنامه‌ای برای باز کردن این فایل نیست</string>
+    <string name="back">بازگشت</string>
+    <string name="perm_calls">تماس‌ها (نمایش و رد تماس از کامپیوتر)</string>
+    <string name="find_phone">پیدا کردن گوشی</string>
+    <string name="find_phone_ringing">کامپیوتر دنبال این گوشی می‌گردد</string>
+    <string name="find_phone_tap">برای قطع زنگ بزنید</string>
+    <string name="find_phone_stop">قطع زنگ</string>
 </resources>
