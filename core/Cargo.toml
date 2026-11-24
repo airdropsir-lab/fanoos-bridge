@@ -26,6 +26,8 @@ thiserror = "1"
 log = "0.4"
 urlencoding = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
+webpki-roots = "0.26"
 
 [dev-dependencies]
+fanoos-relay = { path = "../relay" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "test-util"] }
