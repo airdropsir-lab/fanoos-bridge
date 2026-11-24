@@ -78,6 +78,14 @@
                     android:text="@string/scan_pairing" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFiles"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/files_title" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnUnpair"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="match_parent"
@@ -153,6 +161,17 @@
                     <TextView android:id="@+id/okSms" style="@style/Ok" />
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSms"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/allow" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/RowText" android:text="@string/perm_calls" />
+                    <TextView android:id="@+id/okCalls" style="@style/Ok" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCalls"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
