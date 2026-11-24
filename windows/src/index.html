@@ -28,6 +28,16 @@
           <h2 data-t="phones"></h2>
           <div id="devices"></div>
         </section>
+        <section class="card media" id="mediaCard" hidden>
+          <h2 data-t="nowPlaying"></h2>
+          <div class="media-title" id="mediaTitle" dir="auto"></div>
+          <div class="media-sub muted small" id="mediaSub" dir="auto"></div>
+          <div class="media-btns">
+            <button class="btn ghost" id="mediaPrev">⏮</button>
+            <button class="btn primary" id="mediaToggle">⏯</button>
+            <button class="btn ghost" id="mediaNext">⏭</button>
+          </div>
+        </section>
         <section class="card" id="transfersCard" hidden>
           <div class="row between"><h2 data-t="transfers"></h2><button class="btn small ghost" id="btnFilesFolder" data-t="openFolder"></button></div>
           <div id="transfers"></div>
@@ -106,6 +116,19 @@
         <div class="row end">
           <button class="btn ghost" id="btnSmsCancel" data-t="cancel"></button>
           <button class="btn primary" id="btnSmsSend" data-t="send"></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="callModal" hidden>
+      <div class="sheet call">
+        <div class="call-icon">📞</div>
+        <div class="muted" data-t="incomingCall"></div>
+        <div class="call-who" id="callWho" dir="auto"></div>
+        <div class="muted" id="callNum" dir="ltr"></div>
+        <div class="row end">
+          <button class="btn ghost" id="btnCallClose" data-t="close"></button>
+          <button class="btn danger" id="btnCallReject" data-t="rejectCall"></button>
         </div>
       </div>
     </div>

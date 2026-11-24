@@ -152,3 +152,14 @@ body.dropping .drop-hint {
   display: grid; place-items: center; position: fixed; inset: 12px; z-index: 30; border: 3px dashed var(--amber);
   border-radius: 20px; background: rgba(3, 7, 16, .75); color: var(--amber2); font-size: 22px; font-weight: 700; pointer-events: none;
 }
+
+/* v0.5: find phone, media, calls */
+.dev-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.media h2 { margin: 0 0 8px; }
+.media-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-btns { display: flex; gap: 8px; justify-content: center; margin-top: 10px; direction: ltr; }
+.media-btns .btn { min-width: 52px; font-size: 16px; }
+.sheet.call { width: min(360px, 92vw); text-align: center; }
+.call-icon { font-size: 42px; }
+.call-who { font-size: 22px; font-weight: 700; margin: 8px 0 4px; }
+.btn.danger { background: #c0504d; color: #fff; border-color: #c0504d; }

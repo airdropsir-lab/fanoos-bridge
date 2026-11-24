@@ -21,7 +21,9 @@
   let liveTimer = null;
   const replyable = new Set(); // "deviceId|key" of notifications that can be answered now
   let replyOpen = null;        // note id with the reply box open
-  const transfers = {};        // id -> {name, done, size, incoming, ok, path, finished}
+  const media = {};           // deviceId -> {active, playing, app, title, artist}
+  const ringing = {};         // deviceId -> timer while "find my phone" is ringing
+  let call = null;            // {deviceId, state, number, name} while a call rings        // id -> {name, done, size, incoming, ok, path, finished}
 
   const t = (key, vars = {}) => {
     let s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
@@ -117,6 +119,7 @@
   }
 
   function renderDevices() {
+    renderMedia();
     const box = $("devices");
     box.innerHTML = "";
     if (!ov || !ov.devices.length) { box.append(el("div", { class: "empty" }, t("noPhones"))); return; }
@@ -129,7 +132,47 @@
           el("span", { class: "dname" }, d.name),
           el("span", { class: "pill" + (d.connected ? "" : " off") }, d.connected ? (d.remote ? t("connectedRemote") : t("connected")) : t("offline"))),
         el("div", { class: "meta" }, meta),
-        confirmBtn(`rm-${d.id}`, t("remove"), t("removeSure"), async () => { await invoke("remove_device", { id: d.id }); refresh(); })));
+        el("div", { class: "dev-actions" },
+          d.connected ? el("button", { class: "btn small " + (ringing[d.id] ? "primary" : "ghost"), onclick: () => ringPhone(d.id) },
+            ringing[d.id] ? "🔕 " + t("stopRing") : "🔔 " + t("findPhone")) : null,
+          confirmBtn(`rm-${d.id}`, t("remove"), t("removeSure"), async () => { await invoke("remove_device", { id: d.id }); refresh(); }))));
+    }
+  }
+
+  async function ringPhone(id) {
+    const on = !ringing[id];
+    const ok = await invoke("ring_phone", { deviceId: id, on }).catch(() => false);
+    if (!ok) { toast(t("syncNoPhone")); return; }
+    clearTimeout(ringing[id]);
+    if (on) { ringing[id] = setTimeout(() => { delete ringing[id]; renderDevices(); }, 30000); toast(t("ringing")); }
+    else delete ringing[id];
+    renderDevices();
+  }
+
+  function renderMedia() {
+    const box = $("mediaCard");
+    const entry = Object.entries(media).find(([id, m]) => m.active && ov && ov.devices.some((d) => d.id === id && d.connected));
+    box.hidden = !entry;
+    if (!entry) return;
+    const [id, m] = entry;
+    const cmd = (action) => invoke("media_cmd", { deviceId: id, action });
+    $("mediaTitle").textContent = m.title || m.app || "—";
+    $("mediaSub").textContent = [m.artist, m.app].filter(Boolean).join(" · ");
+    $("mediaToggle").textContent = m.playing ? "⏸" : "▶";
+    $("mediaPrev").onclick = () => cmd("previous");
+    $("mediaToggle").onclick = () => cmd("toggle");
+    $("mediaNext").onclick = () => cmd("next");
+  }
+
+  function onCall(ev) {
+    if (ev.call.state === "ringing") {
+      call = { deviceId: ev.deviceId, ...ev.call };
+      $("callWho").textContent = ev.call.name || ev.call.number || t("unknownCaller");
+      $("callNum").textContent = ev.call.name ? ev.call.number : "";
+      $("callModal").hidden = false;
+    } else if (call && call.deviceId === ev.deviceId) {
+      call = null;
+      $("callModal").hidden = true;
     }
   }
 
@@ -487,6 +530,8 @@
         break;
       case "reply_result": toast(ev.ok ? t("replySent") : t("replyFailed")); break;
       case "sms_sent": toast(ev.ok ? t("smsSent") : t("smsFailed")); break;
+      case "media": media[ev.deviceId] = ev.media; renderMedia(); break;
+      case "call": onCall(ev); break;
       case "file_progress":
       case "file_done": onFileEvent(ev); break;
     }
@@ -496,6 +541,11 @@
 
   $("btnPair").onclick = openPair;
   $("btnSendFile").onclick = pickFiles;
+  $("btnCallReject").onclick = async () => {
+    if (call) await invoke("reject_call", { deviceId: call.deviceId }).catch(() => false);
+    $("callModal").hidden = true;
+  };
+  $("btnCallClose").onclick = () => ($("callModal").hidden = true);
   $("btnFilesFolder").onclick = () => invoke("show_file", { path: null });
   $("btnSmsCancel").onclick = () => ($("smsModal").hidden = true);
   $("btnSmsSend").onclick = async () => {
