@@ -149,7 +149,11 @@ async fn reply_sms_and_files() {
     let content: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     let src = dir.join("photo.bin");
     std::fs::write(&src, &content).unwrap();
-    let fid = bridge.send_file("p1", src.clone()).unwrap();
+    // Called from a plain thread, like a Tauri command (must not need a runtime context).
+    let bridge = std::sync::Arc::new(bridge);
+    let b2 = bridge.clone();
+    let src2 = src.clone();
+    let fid = std::thread::spawn(move || b2.send_file("p1", src2).unwrap()).join().unwrap();
     let offer = recv_json(&mut ws).await;
     assert_eq!(offer["type"], "file_offer");
     assert_eq!(offer["name"], "photo.bin");
@@ -192,6 +196,15 @@ async fn reply_sms_and_files() {
             assert_eq!(p, inbox.join("عکس.txt"));
             assert_eq!(std::fs::read(p).unwrap(), b"abcdef");
         }
+        _ => unreachable!(),
+    }
+
+    // Screen sharing: binary video packets from the phone become Frame events.
+    assert!(bridge.mirror_start("p1", 1280, 4_000_000));
+    assert_eq!(recv_json(&mut ws).await["type"], "mirror_start");
+    ws.send(Message::Binary(vec![1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0xAA])).await.unwrap();
+    match next_matching(&mut events, |e| matches!(e, BridgeEvent::Frame { .. })).await {
+        BridgeEvent::Frame { data, .. } => assert_eq!(data.last(), Some(&0xAA)),
         _ => unreachable!(),
     }
     let _ = std::fs::remove_dir_all(dir);
