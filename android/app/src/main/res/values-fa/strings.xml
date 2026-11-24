@@ -78,4 +78,10 @@
     <string name="find_phone_ringing">کامپیوتر دنبال این گوشی می‌گردد</string>
     <string name="find_phone_tap">برای قطع زنگ بزنید</string>
     <string name="find_phone_stop">قطع زنگ</string>
+    <string name="perm_control">کنترل از کامپیوتر (نمایش صفحه)</string>
+    <string name="control_label">فانوس بریج – کنترل از کامپیوتر</string>
+    <string name="control_desc">به کامپیوتر جفت‌شده اجازه می‌دهد فقط در زمانی که صفحه را به اشتراک گذاشته‌اید، روی گوشی لمس، کشیدن و تایپ انجام دهد. هیچ اطلاعاتی جمع‌آوری یا به جای دیگری فرستاده نمی‌شود.</string>
+    <string name="mirror_channel">درخواست نمایش صفحه</string>
+    <string name="mirror_request_title">%1$s می‌خواهد صفحه گوشی را نمایش دهد</string>
+    <string name="mirror_request_text">برای اجازه نمایش صفحه بزنید</string>
 </resources>
