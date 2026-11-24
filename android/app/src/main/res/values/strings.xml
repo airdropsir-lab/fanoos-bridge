@@ -45,11 +45,21 @@
     <string name="sent_to_pc">Sent to %1$s</string>
     <string name="not_connected">Not connected to the PC</string>
     <string name="clipboard_empty">Clipboard is empty</string>
-    <string name="perm_sms">SMS access (show messages on PC)</string>
+    <string name="perm_sms">SMS access (read and send messages from PC)</string>
     <string name="channel_clipboard">Text from PC</string>
     <string name="clip_from_pc">Text from PC — tap to copy</string>
     <string name="copy">Copy</string>
     <string name="copied_from_pc">Copied</string>
     <string name="err_relay_nopeer">Remote: the PC is not online. Make sure the PC app is open and the PC has internet.</string>
     <string name="err_relay_failed">Remote: could not reach the relay server (%1$s).</string>
+    <string name="share_file_to_pc">Send file to PC</string>
+    <string name="channel_files">File transfers</string>
+    <string name="file_receiving">Receiving %1$s</string>
+    <string name="file_received">Received %1$s</string>
+    <string name="file_sending">Sending %1$s</string>
+    <string name="file_sent">Sent %1$s</string>
+    <string name="file_failed">Transfer failed: %1$s</string>
+    <string name="file_tap_to_open">Tap to open</string>
+    <string name="file_started">Sending to %1$s…</string>
+    <string name="file_none">No file to send</string>
 </resources>
