@@ -43,6 +43,8 @@ struct Shared {
     history: History,
     /// Last clipboard text we saw or wrote, so we never echo a phone's text back to it.
     last_clip: Mutex<String>,
+    /// Where files from phones are saved (Downloads\Fanoos Bridge).
+    files_dir: PathBuf,
 }
 
 impl Shared {
@@ -173,6 +175,51 @@ fn sms_messages(state: State<'_, AppState>, device_id: String, thread: i64) -> R
     state.history.sms_messages(&device_id, thread).map_err(|e| e.to_string())
 }
 
+/// Answers a notification on the phone through its reply action.
+#[tauri::command]
+fn reply(state: State<'_, AppState>, device_id: String, key: String, text: String) -> bool {
+    state.bridge.reply(&device_id, &key, &text)
+}
+
+/// Sends an SMS from the phone. Returns the request id, or null if no phone is connected.
+#[tauri::command]
+fn send_sms(state: State<'_, AppState>, device_id: String, to: String, text: String) -> Option<String> {
+    state.bridge.send_sms(&device_id, &to, &text)
+}
+
+/// Sends files to a phone (default: the first connected one). Returns how many were started.
+#[tauri::command]
+fn send_files(state: State<'_, AppState>, device_id: Option<String>, paths: Vec<String>) -> Result<usize, String> {
+    let target = match device_id {
+        Some(d) => d,
+        None => state
+            .bridge
+            .devices()
+            .into_iter()
+            .find(|d| d.connected)
+            .map(|d| d.id)
+            .ok_or_else(|| "no_phone".to_string())?,
+    };
+    let mut started = 0;
+    for p in paths {
+        if state.bridge.send_file(&target, PathBuf::from(p)).is_ok() {
+            started += 1;
+        }
+    }
+    Ok(started)
+}
+
+/// Shows a file in Explorer (or opens the received-files folder when `path` is empty).
+#[tauri::command]
+fn show_file(state: State<'_, AppState>, path: Option<String>) {
+    let mut cmd = std::process::Command::new("explorer");
+    match path {
+        Some(p) if !p.is_empty() => cmd.arg(format!("/select,{p}")),
+        _ => cmd.arg(&state.files_dir),
+    };
+    let _ = cmd.spawn();
+}
+
 /// Asks connected phones to resend their recent SMS. Returns how many phones were asked.
 #[tauri::command]
 fn sync_sms(state: State<'_, AppState>) -> usize {
@@ -230,6 +277,11 @@ fn spawn_clipboard_watcher(app: AppHandle, shared: AppState) {
 fn handle_event(app: &AppHandle, shared: &AppState, ev: &BridgeEvent) {
     match ev {
         BridgeEvent::Notification { device_id, notification: n } => {
+            if n.can_reply {
+                // Reply works only while the notification is still on the phone, so this is
+                // sent for repeats too (they arrive again after every reconnect).
+                let _ = app.emit("replyable", serde_json::json!({ "deviceId": device_id, "key": n.key }));
+            }
             let is_new = shared.history.add_notification(device_id, n).ok().flatten().is_some();
             if !is_new {
                 return; // exact repeat (e.g. re-sent after reconnect)
@@ -263,6 +315,7 @@ fn handle_event(app: &AppHandle, shared: &AppState, ev: &BridgeEvent) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             overview,
             new_pairing,
@@ -277,7 +330,11 @@ fn main() {
             set_app_muted,
             sms_threads,
             sms_messages,
-            sync_sms
+            sync_sms,
+            reply,
+            send_sms,
+            send_files,
+            show_file
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -301,6 +358,13 @@ fn main() {
                 etx,
             ))?;
 
+            let files_dir = app
+                .path()
+                .download_dir()
+                .unwrap_or_else(|_| data_dir.clone())
+                .join("Fanoos Bridge");
+            bridge.set_files_dir(files_dir.clone());
+
             let history = History::open(&data_dir.join("history.db"))?;
             let shared: AppState = Arc::new(Shared {
                 bridge,
@@ -310,6 +374,7 @@ fn main() {
                 clipboard_sync: AtomicBool::new(settings.clipboard_sync),
                 toasts: AtomicBool::new(settings.toasts),
                 last_clip: Mutex::new(String::new()),
+                files_dir,
             });
             app.manage(shared.clone());
             spawn_clipboard_watcher(app.handle().clone(), shared.clone());
