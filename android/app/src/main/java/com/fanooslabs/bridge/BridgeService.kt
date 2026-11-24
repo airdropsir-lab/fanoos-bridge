@@ -144,7 +144,10 @@ class BridgeService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val text = when (s) {
-            Bridge.State.CONNECTED -> getString(R.string.status_connected, Prefs.pcName)
+            Bridge.State.CONNECTED -> getString(
+                if (Bridge.viaRelay.value) R.string.status_connected_remote else R.string.status_connected,
+                Prefs.pcName,
+            )
             Bridge.State.CONNECTING, Bridge.State.PAIRING -> getString(R.string.status_connecting)
             else -> getString(R.string.status_waiting, Prefs.pcName)
         }
