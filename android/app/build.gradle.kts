@@ -13,8 +13,8 @@ android {
         applicationId = "com.fanooslabs.bridge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0"
     }
 
     // Fixed TEST key (kept in the repo as base64) so every CI build installs over the
