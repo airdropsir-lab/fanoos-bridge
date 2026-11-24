@@ -41,6 +41,8 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch(Dispatchers.IO) { SmsSync.sendNew(this@MainActivity) }
             }
         }
+    private val askCalls =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refreshChecks() }
     private val askPostNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshChecks() }
 
@@ -75,6 +77,8 @@ class MainActivity : AppCompatActivity() {
         b.btnSms.setOnClickListener {
             askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS))
         }
+        b.btnCalls.setOnClickListener { askCalls.launch(CallWatch.PERMISSIONS + Manifest.permission.READ_CONTACTS) }
+        b.btnFiles.setOnClickListener { startActivity(Intent(this, FilesActivity::class.java)) }
         b.btnAppInfo.setOnClickListener {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
@@ -157,6 +161,7 @@ class MainActivity : AppCompatActivity() {
 
         val paired = Prefs.isPaired
         b.btnUnpair.visibility = if (paired) View.VISIBLE else View.GONE
+        b.btnFiles.visibility = if (paired) View.VISIBLE else View.GONE
         b.btnScan.text = getString(if (paired) R.string.scan_again else R.string.scan_pairing)
         b.optionsGroup.visibility = if (paired) View.VISIBLE else View.GONE
     }
@@ -177,6 +182,10 @@ class MainActivity : AppCompatActivity() {
         b.rowPostNotif.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
         b.btnPostNotif.visibility = if (postOk) View.GONE else View.VISIBLE
         b.okPostNotif.visibility = if (postOk) View.VISIBLE else View.GONE
+
+        val callsOk = CallWatch.hasPermission(this)
+        b.btnCalls.visibility = if (callsOk) View.GONE else View.VISIBLE
+        b.okCalls.visibility = if (callsOk) View.VISIBLE else View.GONE
 
         val smsOk = SmsSync.hasPermission(this) && SmsSender.hasPermission(this)
         b.btnSms.visibility = if (smsOk) View.GONE else View.VISIBLE

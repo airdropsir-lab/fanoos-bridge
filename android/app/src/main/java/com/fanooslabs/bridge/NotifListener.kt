@@ -24,12 +24,14 @@ class NotifListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        MediaWatch.start(this)
         // May be refused when started from the background on newer Android; the app/boot start it too.
         runCatching { BridgeService.start(this) }
     }
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        MediaWatch.stop()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = forward(sbn, queue = true)

@@ -275,6 +275,10 @@ object Bridge {
                     "file_ack" -> FileTransfer.onAck(m.optString("id"), m.optLong("seq"))
                     "file_done" -> FileTransfer.onDone(app, m.optString("id"))
                     "file_cancel" -> FileTransfer.onCancel(app, m.optString("id"))
+                    "ring" -> Ringer.start(app)
+                    "ring_stop" -> Ringer.stop()
+                    "media_cmd" -> m.optString("action").let { a -> main.post { MediaWatch.command(a) } }
+                    "call_reject" -> CallWatch.reject(app)
                 }
             }
 
@@ -371,6 +375,7 @@ object Bridge {
         scope.launch {
             delay(500)
             NotifListener.instance?.sendActive()
+            main.post { MediaWatch.sendCurrent(force = true) }
             SmsSync.sendNew(app)
         }
     }

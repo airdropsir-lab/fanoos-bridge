@@ -99,9 +99,11 @@ object FileTransfer {
         runCatching { inc.out.close() }
         if (inc.got != inc.size) {
             cleanup(ctx, inc)
+            log(ctx, inc.name, inc.size, incoming = true, ok = false)
             notify(ctx, inc.notifId, ctx.getString(R.string.file_failed, inc.name), -1, ongoing = false)
             return
         }
+        log(ctx, inc.name, inc.size, incoming = true, ok = true, uri = inc.uri?.toString().orEmpty(), mime = inc.mime)
         if (inc.uri != null && Build.VERSION.SDK_INT >= 29) {
             runCatching {
                 ctx.contentResolver.update(
@@ -143,8 +145,12 @@ object FileTransfer {
         val inc = incoming.remove(id) ?: return
         runCatching { inc.out.close() }
         cleanup(ctx, inc)
+        log(ctx, inc.name, inc.size, incoming = true, ok = false)
         notify(ctx, inc.notifId, ctx.getString(R.string.file_failed, inc.name), -1, ongoing = false)
     }
+
+    private fun log(ctx: Context, name: String, size: Long, incoming: Boolean, ok: Boolean, uri: String = "", mime: String = "") =
+        TransferLog.add(ctx, TransferLog.Entry(name, size, incoming, ok, System.currentTimeMillis(), uri, mime))
 
     private fun cleanup(ctx: Context, inc: Incoming) {
         inc.uri?.let { runCatching { ctx.contentResolver.delete(it, null, null) } }
@@ -205,6 +211,7 @@ object FileTransfer {
             runCatching { file.input.close() }
         }
         if (!ok) send(JSONObject().put("type", "file_cancel").put("id", id))
+        log(ctx, file.name, file.size, incoming = false, ok = ok)
         notify(
             ctx, notifId,
             ctx.getString(if (ok) R.string.file_sent else R.string.file_failed, file.name),
