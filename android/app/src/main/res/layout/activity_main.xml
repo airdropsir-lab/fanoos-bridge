@@ -245,6 +245,13 @@
                         android:textColor="@color/text" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swAudio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/opt_audio"
+                        android:textColor="@color/text" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swAwake"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
