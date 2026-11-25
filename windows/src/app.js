@@ -173,6 +173,7 @@
     mir.device = d;
     $("mirrorName").textContent = d.name;
     $("mirror").hidden = false;
+    audioContext(); // created on the click, so the browser lets it play
     startMirror();
   }
 
@@ -180,7 +181,10 @@
     resetDecoder();
     setMirrorStatus(t("mirrorWaiting"));
     const ch = new tauri.core.Channel();
-    ch.onmessage = (msg) => onVideo(msg instanceof ArrayBuffer ? msg : new Uint8Array(msg).buffer);
+    ch.onmessage = (msg) => {
+      const buf = msg instanceof ArrayBuffer ? msg : new Uint8Array(msg).buffer;
+      if (new Uint8Array(buf, 0, 1)[0] === 2) onAudio(buf); else onVideo(buf);
+    };
     const q = { fast: [960, 1_500_000], balanced: [1280, 3_000_000], high: [1920, 8_000_000] }[$("mirrorQuality").value] || [1280, 3_000_000];
     const ok = await invoke("mirror_start", {
       deviceId: mir.device.id,
@@ -198,7 +202,82 @@
     $("mirror").hidden = true;
   }
 
+  // ---- Phone sound: Opus (or raw PCM) packets, played with a small, bounded delay.
+  const aud = { ctx: null, gain: null, decoder: null, at: 0, muted: localStorage.getItem("fb.mute") === "1" };
+
+  function audioContext() {
+    if (!aud.ctx) {
+      try {
+        aud.ctx = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+        aud.gain = aud.ctx.createGain();
+        aud.gain.connect(aud.ctx.destination);
+      } catch (e) { return null; }
+    }
+    aud.gain.gain.value = aud.muted ? 0 : 1;
+    if (aud.ctx.state === "suspended") aud.ctx.resume().catch(() => {});
+    return aud.ctx;
+  }
+
+  function resetAudio() {
+    try { aud.decoder && aud.decoder.state !== "closed" && aud.decoder.close(); } catch (e) {}
+    aud.decoder = null; aud.at = 0;
+  }
+
+  function playPcm(channels, frames, fill) {
+    const ctx = aud.ctx;
+    if (!ctx || !frames) return;
+    const b = ctx.createBuffer(channels, frames, 48000);
+    fill(b);
+    const now = ctx.currentTime;
+    // Keep about 80 ms of sound queued; if we fall behind or pile up, start fresh.
+    if (aud.at < now + 0.02 || aud.at > now + 0.4) aud.at = now + 0.08;
+    const src = ctx.createBufferSource();
+    src.buffer = b; src.connect(aud.gain); src.start(aud.at);
+    aud.at += b.duration;
+  }
+
+  function onAudio(buf) {
+    if (!mir.device || buf.byteLength < 11 || !audioContext()) return;
+    const u8 = new Uint8Array(buf);
+    const flags = u8[1];
+    if (flags & 1) return; // Opus header: not needed for plain stereo
+    const ts = Number(new DataView(buf).getBigUint64(2));
+    if (flags & 4) { // raw 16-bit stereo
+      const pcm = new Int16Array(buf.slice(10));
+      const frames = pcm.length / 2;
+      playPcm(2, frames, (b) => {
+        const l = b.getChannelData(0), r = b.getChannelData(1);
+        for (let i = 0; i < frames; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+      });
+      return;
+    }
+    if (typeof AudioDecoder === "undefined") return;
+    if (!aud.decoder) {
+      aud.decoder = new AudioDecoder({
+        output: (d) => {
+          const ch = d.numberOfChannels, frames = d.numberOfFrames;
+          playPcm(ch, frames, (b) => {
+            for (let c = 0; c < ch; c++) d.copyTo(b.getChannelData(c), { planeIndex: c, format: "f32-planar" });
+          });
+          d.close();
+        },
+        error: (e) => { console.error(e); aud.decoder = null; },
+      });
+      aud.decoder.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 2 });
+    }
+    try { aud.decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: ts, data: u8.subarray(10) })); }
+    catch (e) { console.error(e); resetAudio(); }
+  }
+
+  function setMute(m) {
+    aud.muted = m;
+    localStorage.setItem("fb.mute", m ? "1" : "0");
+    if (aud.gain) aud.gain.gain.value = m ? 0 : 1;
+    $("mirrorSound").textContent = m ? "🔇" : "🔊";
+  }
+
   function resetDecoder() {
+    resetAudio();
     try { mir.decoder && mir.decoder.state !== "closed" && mir.decoder.close(); } catch (e) {}
     mir.decoder = null; mir.configured = false;
   }
@@ -317,6 +396,8 @@
     $("mirrorRecents").onclick = () => sendInput({ kind: "key", key: "recents" });
     $("mirrorNotif").onclick = () => sendInput({ kind: "key", key: "notifications" });
     $("mirrorClose").onclick = closeMirror;
+    setMute(aud.muted);
+    $("mirrorSound").onclick = () => { audioContext(); setMute(!aud.muted); };
     $("mirrorQuality").onchange = () => { if (mir.device) { invoke("mirror_stop", { deviceId: mir.device.id }).catch(() => {}); setTimeout(startMirror, 400); } };
   }
 
