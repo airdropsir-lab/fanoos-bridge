@@ -43,6 +43,11 @@ class MainActivity : AppCompatActivity() {
         }
     private val askCalls =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refreshChecks() }
+    private val askAudio =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            Prefs.mirrorAudio = granted
+            b.swAudio.isChecked = granted
+        }
     private val askPhotos =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) enablePhotoSync() else b.swPhotos.isChecked = false
@@ -98,6 +103,18 @@ class MainActivity : AppCompatActivity() {
                 !on -> Prefs.photoSync = false
                 PhotoSync.hasPermission(this) -> enablePhotoSync()
                 else -> askPhotos.launch(PhotoSync.permission)
+            }
+        }
+        b.swAudio.isChecked = Prefs.mirrorAudio && AudioMirror.hasPermission(this)
+        b.swAudio.setOnCheckedChangeListener { sw, on ->
+            when {
+                !on -> Prefs.mirrorAudio = false
+                !AudioMirror.supported -> {
+                    sw.isChecked = false
+                    Toast.makeText(this, R.string.audio_unsupported, Toast.LENGTH_LONG).show()
+                }
+                AudioMirror.hasPermission(this) -> Prefs.mirrorAudio = true
+                else -> askAudio.launch(android.Manifest.permission.RECORD_AUDIO)
             }
         }
         b.swAwake.isChecked = Prefs.keepScreenOn

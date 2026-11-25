@@ -161,6 +161,13 @@ class BridgeService : Service() {
         if (projecting && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
+        // Phone sound on the PC: Android 14+ only lets a "microphone" service record in the
+        // background. That type can only be added while the app is on screen, so fall back
+        // to the plain types if Android refuses.
+        if (projecting && Build.VERSION.SDK_INT >= 30 && Prefs.mirrorAudio && AudioMirror.hasPermission(this)) {
+            val withMic = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (runCatching { ServiceCompat.startForeground(this, NOTIF_ID, n, withMic) }.isSuccess) return
+        }
         runCatching { ServiceCompat.startForeground(this, NOTIF_ID, n, type) }
     }
 

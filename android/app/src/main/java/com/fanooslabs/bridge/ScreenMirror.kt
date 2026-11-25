@@ -210,6 +210,7 @@ object ScreenMirror {
         worker = t
         Handler(t.looper).post { drain(c) }
         KeepAwake.on(appCtx!!)
+        AudioMirror.start(appCtx!!, p)
         state("started", w, h)
     }
 
@@ -272,6 +273,7 @@ object ScreenMirror {
         if (!Prefs.keepMirrorPermission || !hasPermission) return@post release()
         if (!running) return@post
         running = false
+        AudioMirror.stop()
         stopEncoder()
         runCatching { display?.surface = null }
         KeepAwake.off()
@@ -291,6 +293,7 @@ object ScreenMirror {
         if (!running && projection == null) return
         val wasRunning = running
         running = false
+        AudioMirror.stop()
         KeepAwake.off()
         appCtx?.getSystemService(DisplayManager::class.java)?.runCatching { unregisterDisplayListener(displayListener) }
         stopEncoder()

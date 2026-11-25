@@ -77,6 +77,11 @@ object Prefs {
         get() = sp.getBoolean("dimMirror", false)
         set(v) = sp.edit().putBoolean("dimMirror", v).apply()
 
+    /** Screen sharing: play the phone's sound (videos, music) on the PC. */
+    var mirrorAudio: Boolean
+        get() = sp.getBoolean("mirrorAudio", false)
+        set(v) = sp.edit().putBoolean("mirrorAudio", v).apply()
+
     var proUnlocked: Boolean
         get() = sp.getBoolean("pro", false)
         set(v) = sp.edit().putBoolean("pro", v).apply()
