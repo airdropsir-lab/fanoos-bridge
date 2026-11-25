@@ -85,6 +85,8 @@
     <string name="mirror_request_title">%1$s می‌خواهد صفحه گوشی را نمایش دهد</string>
     <string name="mirror_request_text">برای اجازه نمایش صفحه بزنید</string>
     <string name="opt_photos">ارسال خودکار عکس‌های جدید به کامپیوتر</string>
+    <string name="opt_audio">پخش صدای گوشی (کلیپ، موسیقی) روی کامپیوتر هنگام نمایش صفحه</string>
+    <string name="audio_unsupported">به اندروید ۱۰ یا بالاتر نیاز دارد</string>
     <string name="opt_awake">روشن ماندن صفحه گوشی هنگام نمایش روی کامپیوتر</string>
     <string name="opt_keep_perm">مجوز نمایش صفحه هر بار پرسیده نشود</string>
     <string name="opt_dim">کم‌نور کردن صفحه گوشی هنگام نمایش روی کامپیوتر</string>
